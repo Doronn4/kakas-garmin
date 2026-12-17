@@ -49,16 +49,32 @@ assert.equal(consent.status, 200, html);
 assert.match(html, /קריאה בלבד/);
 const handle = html.match(/name="handle" value="([^"]+)"/)[1];
 
-const approve = await get(`${BASE}/authorize`, { method: 'POST', body: new URLSearchParams({ handle, decision: 'approve' }) });
-assert.equal(approve.status, 302);
-const toSupabase = approve.headers.get('location');
-console.log('redirects to supabase:', toSupabase.replace(/code_challenge=[^&]+/, 'code_challenge=…'));
-assert.match(toSupabase, /\/auth\/v1\/authorize\?provider=google/);
-
-const fromSupabase = await get(toSupabase); // the mock "signs in" and sends us back
-const callback = fromSupabase.headers.get('location');
-assert.match(callback, /\/callback\?state=.+&code=/);
-const done = await get(callback);
+const MODE = process.env.MODE || 'paste';
+let done;
+if (MODE === 'paste') {
+  assert.match(html, /name="code"/);
+  const bad = await get(`${BASE}/authorize`, { method: 'POST', body: new URLSearchParams({ handle, decision: 'approve', code: 'not a code!' }) });
+  assert.equal(bad.status, 400);
+  assert.match(await bad.text(), /לא הודבק קוד חיבור תקין/);
+  const expired = await get(`${BASE}/authorize`, { method: 'POST', body: new URLSearchParams({ handle, decision: 'approve', code: 'used-token-123' }) });
+  assert.equal(expired.status, 400);
+  assert.match(await expired.text(), /הקוד לא תקף/);
+  // The whole stored session JSON works too, and the same handle is still good after errors.
+  done = await get(`${BASE}/authorize`, { method: 'POST', body: new URLSearchParams({ handle, decision: 'approve', code: JSON.stringify({ access_token: 'x', refresh_token: 'rt-from-site' }) }) });
+  console.log('paste mode: bad code and used code rejected, then accepted');
+  const help = await (await fetch(`${BASE}/help`)).text();
+  assert.match(help, /javascript:/);
+} else {
+  const approve = await get(`${BASE}/authorize`, { method: 'POST', body: new URLSearchParams({ handle, decision: 'approve' }) });
+  assert.equal(approve.status, 302);
+  const toSupabase = approve.headers.get('location');
+  console.log('redirects to supabase:', toSupabase.replace(/code_challenge=[^&]+/, 'code_challenge=…'));
+  assert.match(toSupabase, /\/auth\/v1\/authorize\?provider=google/);
+  const fromSupabase = await get(toSupabase); // the mock "signs in" and sends us back
+  const callback = fromSupabase.headers.get('location');
+  assert.match(callback, /\/callback\?state=.+&code=/);
+  done = await get(callback);
+}
 assert.equal(done.status, 302, await done.text());
 const back = new URL(done.headers.get('location'));
 assert.equal(back.origin + back.pathname, redirect_uri);

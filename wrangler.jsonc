@@ -11,6 +11,7 @@
   "vars": {
     // The same public values kakas.org ships to every browser (not secrets).
     "SUPABASE_URL": "https://qvgaeovlqfgvgirsxqrd.supabase.co",
+    // "SIGN_IN": "google",  // default: paste a connection code (see README)
     "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF2Z2Flb3ZscWZndmdpcnN4cXJkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgwNTgxOTAsImV4cCI6MjEwMzYzNDE5MH0.lFm_N8FJ7WBQVHH9sPo2brndwCPWzcp68_MAGYT0vEM"
   },
   "observability": { "enabled": true }
