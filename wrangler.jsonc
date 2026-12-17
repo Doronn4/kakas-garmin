@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kakas-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "kv_namespaces": [
+    // `npx wrangler kv namespace create OAUTH_KV`, then put the id it prints here.
+    { "binding": "OAUTH_KV", "id": "REPLACE_WITH_KV_ID" }
+  ],
+  "vars": {
+    // The same public values kakas.org ships to every browser (not secrets).
+    "SUPABASE_URL": "https://qvgaeovlqfgvgirsxqrd.supabase.co",
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF2Z2Flb3ZscWZndmdpcnN4cXJkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgwNTgxOTAsImV4cCI6MjEwMzYzNDE5MH0.lFm_N8FJ7WBQVHH9sPo2brndwCPWzcp68_MAGYT0vEM"
+  },
+  "observability": { "enabled": true }
+}
