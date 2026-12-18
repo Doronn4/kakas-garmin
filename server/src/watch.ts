@@ -164,7 +164,8 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
   const [r, me, companyId] = [await ctx.rest(), await ctx.me(), await ctx.companyId()];
   const today = todayInIsrael();
   const last = lite ? today : addDays(today, 1);
-  const range = { date: [`gte.${today}`, `lte.${last}`], select: 'date,events,team' };
+  // Only team_schedule has a `team` column; asking the others for it fails the whole summary.
+  const range = { date: [`gte.${today}`, `lte.${last}`], select: 'date,events' };
   const arrays = await ctx.arrayIds().catch(() => [] as string[]);
   const inList = (ids: string[]) => `in.(${ids.map((i) => `"${i}"`).join(',')})`;
 
@@ -246,7 +247,10 @@ export async function summary(env: WatchEnv, req: Request): Promise<Response> {
     const lite = new URL(req.url).searchParams.get('lite') === '1';
     return json(await buildSummary(new Rest(cfg(env), session.accessToken), session.userId, lite));
   } catch (e) {
-    if (e instanceof RestError) return json({ error: 'upstream', status: e.status }, 502);
+    if (e instanceof RestError) {
+      console.error('watch summary:', e.status, e.message);
+      return json({ error: 'upstream', status: e.status, message: e.message }, 502);
+    }
     throw e;
   }
 }
