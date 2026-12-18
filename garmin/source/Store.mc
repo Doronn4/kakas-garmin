@@ -116,6 +116,12 @@ module Store {
                 return e[0] + " " + e[2];
             }
         }
+        // The day is over: what comes first tomorrow (kept from the last full summary).
+        var tomorrow = list(sum, "ev2");
+        if (tomorrow.size() > 0) {
+            var e = tomorrow[0] as Array;
+            return "מחר " + e[0] + " " + e[2];
+        }
         return "אין עוד אירועים היום";
     }
 

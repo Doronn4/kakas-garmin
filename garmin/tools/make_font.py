@@ -2,7 +2,8 @@
 
 Usage: python make_font.py <font.ttf> <pixel size> <out name> <out dir> [full|glance]
 full (default): Hebrew letters, ASCII and a few symbols.
-glance: Hebrew letters, digits and punctuation only, to stay small in the glance's memory.
+glance: Hebrew letters, digits and punctuation only (smaller, but English would not show).
+heb_g is made with full: python make_font.py Heebo[wght].ttf 28 heb_g ../resources/fonts full
 """
 import sys
 from PIL import Image, ImageDraw, ImageFont

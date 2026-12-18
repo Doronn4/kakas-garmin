@@ -1,5 +1,6 @@
 // The page: pairing when the watch has no token yet, else the summary as one scrolling
 // column: today's schedule, what is open, tomorrow, and recent messages.
+import Toybox.Attention;
 import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Graphics;
@@ -66,6 +67,7 @@ class MainView extends WatchUi.View {
         if (Store.summary() == null) {
             _status = "טוען…";
         }
+        _rows = null; // the header says "refreshing"
         WatchUi.requestUpdate();
         Communications.makeWebRequest(
             Store.server() + "/watch/summary",
@@ -81,10 +83,10 @@ class MainView extends WatchUi.View {
 
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         _busy = false;
+        _rows = null;
         if (code == 200 && data instanceof Dictionary) {
             Store.save(data);
             _status = null;
-            _rows = null;
         } else if (code == 401) {
             Store.setToken(null);
             _rows = null;
@@ -151,6 +153,9 @@ class MainView extends WatchUi.View {
             _pair = null;
             Store.setToken(data.get("token") as String);
             Store.schedule();
+            if (Attention has :vibrate) {
+                Attention.vibrate([new Attention.VibeProfile(60, 250)]);
+            }
             refresh();
         } else if (code == 404) {
             startPairing(); // the code expired: show a new one
@@ -231,6 +236,13 @@ class MainView extends WatchUi.View {
         if (_rows == null) {
             build(dc);
         }
+        var band = _bottom - _top;
+        if (_offset > _height - band) {
+            _offset = _height - band;
+        }
+        if (_offset < 0) {
+            _offset = 0;
+        }
         var cx = dc.getWidth() / 2;
         var right = cx + COLUMN / 2;
         var y = _top - _offset;
@@ -251,11 +263,29 @@ class MainView extends WatchUi.View {
             }
             y += h;
         }
-        // A thin mark at the right while there is more below.
-        if (_offset < _height - (_bottom - _top)) {
-            dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(cx - 20, _bottom + 10, 40, 4);
+        drawScrollbar(dc, band);
+    }
+
+    // Where the page is, as an arc along the right edge of the round screen.
+    private function drawScrollbar(dc as Dc, band as Number) as Void {
+        if (_height <= band) {
+            return;
         }
+        var cx = dc.getWidth() / 2;
+        var cy = dc.getHeight() / 2;
+        var r = cx - 7;
+        var span = 50;                                   // degrees, centred on 3 o'clock
+        var thumb = span * band / _height;
+        if (thumb < 8) {
+            thumb = 8;
+        }
+        var top = span / 2 - (span - thumb) * _offset / (_height - band);
+        dc.setPenWidth(5);
+        dc.setColor(0x333333, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 360 - span / 2, span / 2);
+        dc.setColor(ACCENT, Graphics.COLOR_TRANSPARENT);
+        dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, (top - thumb + 360) % 360, (top + 360) % 360);
+        dc.setPenWidth(1);
     }
 
     private function drawPairing(dc as Dc) as Void {
@@ -292,7 +322,9 @@ class MainView extends WatchUi.View {
         var right = Graphics.TEXT_JUSTIFY_RIGHT;
 
         add(dc, "קקסיה", _l, ACCENT, center);
-        if (sum != null && sum.get("upd") instanceof String) {
+        if (_busy) {
+            add(dc, "מרענן…", _s, Graphics.COLOR_LT_GRAY, center);
+        } else if (sum != null && sum.get("upd") instanceof String) {
             add(dc, "עודכן " + sum.get("upd"), _s, Graphics.COLOR_LT_GRAY, center);
         }
         if (_status != null) {
@@ -375,16 +407,33 @@ class MainView extends WatchUi.View {
             return;
         }
         var now = Store.nowMinutes();
+        // Today, what is over folds into one line: the page opens on now and next.
+        var done = 0;
+        if (today) {
+            for (var i = 0; i < ev.size(); i++) {
+                var e = ev[i] as Array;
+                var start = Store.minutes(e[0]);
+                var end = Store.minutes(e[1]);
+                if ((end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now)) {
+                    done++;
+                }
+            }
+        }
+        if (done > 0) {
+            var text = done == ev.size() ? "האירועים של היום הסתיימו" : (done == 1 ? "אירוע אחד הסתיים" : "הסתיימו " + done + " אירועים");
+            add(dc, text, _s, Graphics.COLOR_DK_GRAY, Graphics.TEXT_JUSTIFY_RIGHT);
+        }
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             var start = Store.minutes(e[0]);
             var end = Store.minutes(e[1]);
+            if (today && ((end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now))) {
+                continue;
+            }
             var color = Graphics.COLOR_WHITE;
             var past = false;
-            if (today && end >= 0 && end <= now) {
-                color = Graphics.COLOR_DK_GRAY;
-                past = true;
-            } else if (today && start >= 0 && start <= now && (end < 0 || now < end)) {
+            var isNow = today && start >= 0 && start <= now && (end < 0 || now < end);
+            if (isNow) {
                 color = NOW;
             }
             var lines = Rtl.wrap(dc, e[2] as String, _s, COLUMN - TIME_W);
@@ -392,13 +441,16 @@ class MainView extends WatchUi.View {
                 _rows.add([lines[j], _s, color, Graphics.TEXT_JUSTIFY_RIGHT, 38, TIME_W, j == 0 ? e[0] : null]);
             }
             var more = (e[1] as String).length() > 0 ? "עד " + e[1] : "";
+            if (isNow) {
+                more = more.length() > 0 ? "עכשיו · " + more : "עכשיו";
+            }
             if (e.size() > 3 && e[3] instanceof String && (e[3] as String).length() > 0) {
                 more += (more.length() > 0 ? " · " : "") + e[3];
             }
             if (more.length() > 0) {
                 var sub = Rtl.wrap(dc, more, _s, COLUMN - TIME_W);
                 for (var j = 0; j < sub.size(); j++) {
-                    _rows.add([sub[j], _s, past ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_RIGHT, 34, TIME_W, null]);
+                    _rows.add([sub[j], _s, past ? Graphics.COLOR_DK_GRAY : (isNow ? NOW : Graphics.COLOR_LT_GRAY), Graphics.TEXT_JUSTIFY_RIGHT, 34, TIME_W, null]);
                 }
             }
         }
@@ -458,6 +510,7 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onMenu() as Boolean {
+        // In English: menus use the system font, which has no Hebrew.
         var menu = new WatchUi.Menu2({ :title => "Kakas" });
         menu.addItem(new WatchUi.MenuItem("Refresh", null, :refresh, null));
         menu.addItem(new WatchUi.MenuItem("Disconnect", "Unpair this watch", :unpair, null));
@@ -479,7 +532,23 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
         if (item.getId() == :refresh) {
             _view.refresh();
         } else if (item.getId() == :unpair) {
+            WatchUi.pushView(new WatchUi.Confirmation("Unpair watch?"), new UnpairConfirm(_view), WatchUi.SLIDE_UP);
+        }
+    }
+}
+
+class UnpairConfirm extends WatchUi.ConfirmationDelegate {
+    private var _view as MainView;
+
+    function initialize(view as MainView) {
+        ConfirmationDelegate.initialize();
+        _view = view;
+    }
+
+    function onResponse(response as WatchUi.Confirm) as Boolean {
+        if (response == WatchUi.CONFIRM_YES) {
             _view.unpair();
         }
+        return true;
     }
 }

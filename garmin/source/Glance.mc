@@ -22,6 +22,10 @@ class KakasGlance extends WatchUi.GlanceView {
         var next = Store.nextLine(sum);
         var second = Store.countsLine(sum);
         var just = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
+        // What is on now is green, as on the page.
+        if (next.find("עכשיו") == 0) {
+            dc.setColor(0x5BD67A, Graphics.COLOR_TRANSPARENT);
+        }
         // The glance is a rectangle at the top of the round screen: its right end is
         // hidden by the bezel, the more so the higher the row. Measured in the simulator.
         if (second.length() == 0 || h < 64) {
