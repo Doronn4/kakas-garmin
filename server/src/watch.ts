@@ -143,8 +143,23 @@ async function sessionFor(env: WatchEnv, token: string): Promise<WatchSession | 
   return session;
 }
 
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** Rich text from the site (messages are HTML: <div class="rt">…<br>…) as plain text. */
+const plain = (s: string): string =>
+  s
+    .replace(/<(br|\/p|\/div|\/li|\/h\d)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+      if (e[0] === '#') {
+        const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+      }
+      return ENTITIES[e.toLowerCase()] ?? m;
+    });
+
 const oneLine = (v: unknown, max: number): string => {
-  const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+  const s = plain(String(v ?? '')).replace(/\s+/g, ' ').trim();
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 };
 const hhmm = (v: unknown) => (typeof v === 'string' ? v.slice(0, 5) : '');
