@@ -6,7 +6,7 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "kv_namespaces": [
     // `npx wrangler kv namespace create OAUTH_KV`, then put the id it prints here.
-    { "binding": "OAUTH_KV", "id": "REPLACE_WITH_KV_ID" }
+    { "binding": "OAUTH_KV", "id": "29cf37585345450eb116b2fcffba208a" }
   ],
   "vars": {
     // The same public values kakas.org ships to every browser (not secrets).
