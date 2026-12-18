@@ -1,0 +1,8 @@
+<fonts>
+    <!-- Heebo (SIL Open Font License), made by tools/make_font.py: Hebrew, ASCII and a few symbols. -->
+    <!-- The glance's: Hebrew, digits and punctuation only, small enough for its memory. -->
+    <font id="HebG" filename="heb_g.fnt" antialias="true"/>
+    <font id="HebS" filename="heb_s.fnt" antialias="true"/>
+    <font id="HebL" filename="heb_l.fnt" antialias="true"/>
+    <font id="HebXL" filename="heb_xl.fnt" antialias="true"/>
+</fonts>
