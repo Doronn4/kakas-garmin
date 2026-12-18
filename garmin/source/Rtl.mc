@@ -1,22 +1,18 @@
-// Hebrew on a watch that only draws left to right: words are wrapped in reading order,
-// then each line is put in display order. Line by line, the words go right to left; in
-// each word the characters are reversed and brackets mirrored, but runs of digits and
-// Latin ("10:00", "3G") keep their order.
+// Hebrew on the watch. The firmware lays text out with the Unicode bidi algorithm, but
+// always in a left-to-right paragraph: Hebrew runs come out right to left, yet a leading
+// time or bullet ("10:00", "•") stays at the left and trailing punctuation at the right.
+// So lines are wrapped here in reading (logical) order, and each Hebrew line is wrapped
+// in RIGHT-TO-LEFT MARKs (U+200F, drawn zero-width), which turns the whole line into one
+// right-to-left run: the firmware then puts it in display order, brackets mirrored and
+// numbers kept in order.
 import Toybox.Graphics;
 import Toybox.Lang;
-import Toybox.StringUtil;
 
 (:glance)
 module Rtl {
     function isHeb(c as Char) as Boolean {
         var n = c.toNumber();
         return n >= 0x0590 && n <= 0x05FF;
-    }
-
-    // Digits, Latin letters and the marks inside numbers and times: 10:00, 18.12, 1/2, 50%.
-    function isLtr(c as Char) as Boolean {
-        var n = c.toNumber();
-        return (n >= 48 && n <= 58) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || n == 46 || n == 47 || n == 37;
     }
 
     function hasHeb(s as String) as Boolean {
@@ -29,89 +25,53 @@ module Rtl {
         return false;
     }
 
-    function mirror(c as Char) as Char {
-        if (c == '(') { return ')'; }
-        if (c == ')') { return '('; }
-        if (c == '[') { return ']'; }
-        if (c == ']') { return '['; }
-        if (c == '<') { return '>'; }
-        if (c == '>') { return '<'; }
-        return c;
-    }
-
-    // One Hebrew word in display order.
-    function visualWord(w as String) as String {
-        var a = w.toCharArray();
-        var out = [] as Array<Char>;
-        var i = a.size() - 1;
-        while (i >= 0) {
-            if (isLtr(a[i])) {
-                var j = i;
-                while (j >= 0 && isLtr(a[j])) {
-                    j--;
-                }
-                for (var k = j + 1; k <= i; k++) {
-                    out.add(a[k]);
-                }
-                i = j;
-            } else {
-                out.add(mirror(a[i]));
-                i--;
-            }
-        }
-        return StringUtil.charArrayToString(out);
+    // A Hebrew line, ready for drawText.
+    function line(s as String) as String {
+        var m = (0x200F as Number).toChar().toString();
+        return m + s + m;
     }
 
     function words(s as String) as Array<String> {
         var a = s.toCharArray();
         var res = [] as Array<String>;
-        var cur = [] as Array<Char>;
+        var cur = "";
         for (var i = 0; i < a.size(); i++) {
             if (a[i] == ' ' || a[i] == '\n') {
-                if (cur.size() > 0) {
-                    res.add(StringUtil.charArrayToString(cur));
-                    cur = [] as Array<Char>;
+                if (cur.length() > 0) {
+                    res.add(cur);
+                    cur = "";
                 }
             } else {
-                cur.add(a[i]);
+                cur += a[i];
             }
         }
-        if (cur.size() > 0) {
-            res.add(StringUtil.charArrayToString(cur));
+        if (cur.length() > 0) {
+            res.add(cur);
         }
         return res;
     }
 
-    function join(ws as Array<String>, rtl as Boolean) as String {
-        var s = "";
-        var n = ws.size();
-        for (var i = 0; i < n; i++) {
-            s += (i > 0 ? " " : "") + (rtl ? ws[n - 1 - i] : ws[i]);
-        }
-        return s;
-    }
-
-    // `s` wrapped to `width` pixels, each line in display order.
+    // `s` wrapped to `width` pixels, in reading order; Hebrew lines marked right to left.
     function wrap(dc as Dc, s as String, font, width as Number) as Array<String> {
         var ws = words(s);
         var rtl = hasHeb(s);
         var space = dc.getTextWidthInPixels(" ", font);
         var lines = [] as Array<String>;
-        var line = [] as Array<String>;
+        var cur = "";
         var lw = 0;
         for (var i = 0; i < ws.size(); i++) {
-            var w = rtl ? visualWord(ws[i]) : ws[i];
+            var w = ws[i];
             var ww = dc.getTextWidthInPixels(w, font);
-            if (line.size() > 0 && lw + space + ww > width) {
-                lines.add(join(line, rtl));
-                line = [] as Array<String>;
+            if (cur.length() > 0 && lw + space + ww > width) {
+                lines.add(rtl ? line(cur) : cur);
+                cur = "";
                 lw = 0;
             }
-            lw += (line.size() > 0 ? space : 0) + ww;
-            line.add(w);
+            lw += (cur.length() > 0 ? space : 0) + ww;
+            cur += (cur.length() > 0 ? " " : "") + w;
         }
-        if (line.size() > 0) {
-            lines.add(join(line, rtl));
+        if (cur.length() > 0) {
+            lines.add(rtl ? line(cur) : cur);
         }
         return lines;
     }
@@ -122,7 +82,16 @@ module Rtl {
         if (whole.size() <= 1) {
             return whole.size() == 1 ? whole[0] : "";
         }
-        var lines = wrap(dc, s, font, width - dc.getTextWidthInPixels("…", font));
-        return hasHeb(s) ? "…" + lines[0] : lines[0] + "…";
+        var first = wrap(dc, s, font, width - dc.getTextWidthInPixels("…", font))[0];
+        var heb = hasHeb(s);
+        if (heb) {
+            first = first.substring(1, first.length() - 1); // without the marks
+        }
+        // Not "a · b · …": drop a separator left at the end.
+        if (first.length() > 2 && first.substring(first.length() - 2, first.length()).equals(" ·")) {
+            first = first.substring(0, first.length() - 2);
+        }
+        // Inside the marks, so the ellipsis ends the right-to-left run (at its left).
+        return heb ? line(first + "…") : first + "…";
     }
 }

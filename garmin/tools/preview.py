@@ -1,7 +1,9 @@
 """Preview the watch screens without the Garmin SDK: draws the page, the pairing screen and
-the glance at the Forerunner 965's size (454x454), with the app's bitmap fonts and the same
-right-to-left and wrapping rules as source/Rtl.mc and the layout of source/MainView.mc.
-A check of text order and layout only; the simulator in the SDK is the real test.
+the glance at the Forerunner 965's size (454x454), with the app's bitmap fonts, the wrapping
+of source/Rtl.mc and the layout of source/MainView.mc. It puts Hebrew in display order itself;
+on the watch the firmware does that (see source/Rtl.mc). It does not model the round edge
+that hides the right end of the glance. A check of text order and layout only; the
+simulator in the SDK is the real test.
 
 Usage: python preview.py <summary.json> <out dir> [HH:MM]
 """

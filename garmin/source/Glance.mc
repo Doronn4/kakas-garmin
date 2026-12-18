@@ -19,15 +19,20 @@ class KakasGlance extends WatchUi.GlanceView {
         var w = dc.getWidth();
         var h = dc.getHeight();
         var sum = Store.summary();
-        var first = Rtl.fit(dc, Store.nextLine(sum), _font, w);
+        var next = Store.nextLine(sum);
         var second = Store.countsLine(sum);
         var just = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
+        // The glance is a rectangle at the top of the round screen: its right end is
+        // hidden by the bezel, the more so the higher the row. Measured in the simulator.
         if (second.length() == 0 || h < 64) {
-            dc.drawText(w, h / 2, _font, first, just);
+            var r = w - h * 3 / 11;
+            dc.drawText(r, h / 2, _font, Rtl.fit(dc, next, _font, r), just);
             return;
         }
-        dc.drawText(w, h * 3 / 10, _font, first, just);
+        var r1 = w - h * 9 / 20;
+        var r2 = w - h / 10;
+        dc.drawText(r1, h / 3, _font, Rtl.fit(dc, next, _font, r1), just);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w, h * 3 / 4, _font, Rtl.fit(dc, second, _font, w), just);
+        dc.drawText(r2, h * 3 / 4, _font, Rtl.fit(dc, second, _font, r2), just);
     }
 }
