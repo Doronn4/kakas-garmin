@@ -28,6 +28,8 @@ class MainView extends WatchUi.View {
     private var _pair = null;    // the server's answer to pair/start
     private var _timer = null;
     private var _busy = false;
+    private var _open = {};      // messages opened in full, by index
+    private var _hits = [];      // [first row, end row, message index] for taps
     private var _top = 56;       // rows are drawn only inside this band, which the round
     private var _bottom = 398;   // screen shows whole at the column's width
 
@@ -36,6 +38,14 @@ class MainView extends WatchUi.View {
         _s = WatchUi.loadResource(Rez.Fonts.HebS);
         _l = WatchUi.loadResource(Rez.Fonts.HebL);
         _xl = WatchUi.loadResource(Rez.Fonts.HebXL);
+    }
+
+    function fontS() {
+        return _s;
+    }
+
+    function fontL() {
+        return _l;
     }
 
     function onShow() as Void {
@@ -87,6 +97,7 @@ class MainView extends WatchUi.View {
         if (code == 200 && data instanceof Dictionary) {
             Store.save(data);
             _status = null;
+            _open = {};
         } else if (code == 401) {
             Store.setToken(null);
             _rows = null;
@@ -221,6 +232,39 @@ class MainView extends WatchUi.View {
         WatchUi.requestUpdate();
     }
 
+    // A tap on a cut message opens it in full (and closes it again).
+    function tap(y as Number) as Boolean {
+        if (_pair != null || _rows == null) {
+            return false;
+        }
+        var at = y - _top + _offset;
+        var row = -1;
+        var top = 0;
+        for (var i = 0; i < _rows.size(); i++) {
+            var h = ((_rows as Array)[i] as Array)[4] as Number;
+            if (at >= top && at < top + h) {
+                row = i;
+                break;
+            }
+            top += h;
+        }
+        for (var i = 0; i < _hits.size(); i++) {
+            var hit = (_hits as Array)[i] as Array;
+            if (row >= (hit[0] as Number) && row < (hit[1] as Number)) {
+                var k = hit[2] as Number;
+                if (_open.hasKey(k)) {
+                    _open.remove(k);
+                } else {
+                    _open.put(k, true);
+                }
+                _rows = null;
+                WatchUi.requestUpdate();
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ---------- drawing ----------
 
     function onUpdate(dc as Dc) as Void {
@@ -281,7 +325,7 @@ class MainView extends WatchUi.View {
         }
         var top = span / 2 - (span - thumb) * _offset / (_height - band);
         dc.setPenWidth(5);
-        dc.setColor(0x333333, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(0x555555, Graphics.COLOR_TRANSPARENT);
         dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 360 - span / 2, span / 2);
         dc.setColor(ACCENT, Graphics.COLOR_TRANSPARENT);
         dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, (top - thumb + 360) % 360, (top + 360) % 360);
@@ -325,7 +369,11 @@ class MainView extends WatchUi.View {
         if (_busy) {
             add(dc, "מרענן…", _s, Graphics.COLOR_LT_GRAY, center);
         } else if (sum != null && sum.get("upd") instanceof String) {
-            add(dc, "עודכן " + sum.get("upd"), _s, Graphics.COLOR_LT_GRAY, center);
+            if (Store.old(sum)) {
+                add(dc, "לא עודכן מאז " + sum.get("upd"), _s, WARN, center);
+            } else {
+                add(dc, "עודכן " + sum.get("upd"), _s, Graphics.COLOR_LT_GRAY, center);
+            }
         }
         if (_status != null) {
             add(dc, _status, _s, WARN, center);
@@ -335,10 +383,19 @@ class MainView extends WatchUi.View {
             return;
         }
         var stale = !Store.today().equals(sum.get("day"));
+        var ev = Store.list(sum, "ev");
+        var ev2 = sum.get("ev2") instanceof Array ? Store.list(sum, "ev2") : null;
+        // Once today's events are over, tomorrow comes first and today is left out.
+        var evening = !stale && ev2 != null && ev.size() > 0 && ended(ev) == ev.size();
 
         gap();
-        add(dc, stale ? "לו\"ז (לא עדכני)" : "היום", _l, ACCENT, right);
-        events(dc, Store.list(sum, "ev"), !stale);
+        if (evening) {
+            add(dc, "מחר", _l, ACCENT, right);
+            events(dc, ev2, false);
+        } else {
+            add(dc, stale ? "לו\"ז (לא עדכני)" : "היום", _l, ACCENT, right);
+            events(dc, ev, !stale);
+        }
 
         gap();
         add(dc, "לטיפול", _l, ACCENT, right);
@@ -376,13 +433,14 @@ class MainView extends WatchUi.View {
             add(dc, "אין משהו פתוח", _s, Graphics.COLOR_LT_GRAY, right);
         }
 
-        if (sum.get("ev2") instanceof Array) {
+        if (ev2 != null && !evening) {
             gap();
             add(dc, "מחר", _l, ACCENT, right);
-            events(dc, Store.list(sum, "ev2"), false);
+            events(dc, ev2, false);
         }
 
         var msgs = Store.list(sum, "msg");
+        _hits = [];
         if (msgs.size() > 0) {
             gap();
             add(dc, "הודעות", _l, ACCENT, right);
@@ -391,7 +449,29 @@ class MainView extends WatchUi.View {
                 if (m[0] instanceof String && (m[0] as String).length() > 0) {
                     add(dc, m[0] as String, _s, ACCENT, right);
                 }
-                add(dc, m[1] as String, _s, Graphics.COLOR_WHITE, right);
+                var first = _rows.size();
+                var body = m[1] as String;
+                var lines = Rtl.split(dc, body, _s, COLUMN);
+                if (lines.size() <= 3 || _open.hasKey(i)) {
+                    add(dc, body, _s, Graphics.COLOR_WHITE, right);
+                    if (lines.size() > 3) {
+                        add(dc, "הקישו לסגירה", _s, Graphics.COLOR_DK_GRAY, right);
+                    }
+                } else {
+                    var heb = Rtl.hasHeb(body);
+                    for (var j = 0; j < 2; j++) {
+                        _rows.add([heb ? Rtl.line(lines[j]) : lines[j], _s, Graphics.COLOR_WHITE, right, 38, 0, null]);
+                    }
+                    var rest = lines[2];
+                    for (var j = 3; j < lines.size(); j++) {
+                        rest += " " + lines[j];
+                    }
+                    _rows.add([Rtl.fit(dc, rest, _s, COLUMN), _s, Graphics.COLOR_WHITE, right, 38, 0, null]);
+                    add(dc, "הקישו להמשך", _s, Graphics.COLOR_DK_GRAY, right);
+                }
+                if (lines.size() > 3) {
+                    _hits.add([first, _rows.size(), i]);
+                }
                 gap();
             }
         }
@@ -408,26 +488,16 @@ class MainView extends WatchUi.View {
         }
         var now = Store.nowMinutes();
         // Today, what is over folds into one line: the page opens on now and next.
-        var done = 0;
-        if (today) {
-            for (var i = 0; i < ev.size(); i++) {
-                var e = ev[i] as Array;
-                var start = Store.minutes(e[0]);
-                var end = Store.minutes(e[1]);
-                if ((end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now)) {
-                    done++;
-                }
-            }
-        }
+        var done = today ? ended(ev) : 0;
         if (done > 0) {
-            var text = done == ev.size() ? "האירועים של היום הסתיימו" : (done == 1 ? "אירוע אחד הסתיים" : "הסתיימו " + done + " אירועים");
+            var text = done == ev.size() ? "כל האירועים הסתיימו" : (done == 1 ? "אירוע אחד הסתיים" : "הסתיימו " + done + " אירועים");
             add(dc, text, _s, Graphics.COLOR_DK_GRAY, Graphics.TEXT_JUSTIFY_RIGHT);
         }
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             var start = Store.minutes(e[0]);
             var end = Store.minutes(e[1]);
-            if (today && ((end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now))) {
+            if (today && isOver(e, now)) {
                 continue;
             }
             var color = Graphics.COLOR_WHITE;
@@ -454,6 +524,24 @@ class MainView extends WatchUi.View {
                 }
             }
         }
+    }
+
+    // An event is over at its end, or an hour after its start if it has no end.
+    private function isOver(e as Array, now as Number) as Boolean {
+        var start = Store.minutes(e[0]);
+        var end = Store.minutes(e[1]);
+        return (end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now);
+    }
+
+    private function ended(ev as Array) as Number {
+        var now = Store.nowMinutes();
+        var n = 0;
+        for (var i = 0; i < ev.size(); i++) {
+            if (isOver(ev[i] as Array, now)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     private function join(parts as Array) as String {
@@ -504,18 +592,86 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
+    // Not handled here, so that a tap comes to onTap and START to onKey.
     function onSelect() as Boolean {
-        _view.refresh();
+        return false;
+    }
+
+    // A tap on a cut message opens it; anywhere else it refreshes, as START does.
+    function onTap(evt as WatchUi.ClickEvent) as Boolean {
+        if (!_view.tap(evt.getCoordinates()[1])) {
+            _view.refresh();
+        }
         return true;
     }
 
+    function onKey(evt as WatchUi.KeyEvent) as Boolean {
+        if (evt.getKey() == WatchUi.KEY_ENTER) {
+            _view.refresh();
+            return true;
+        }
+        return false;
+    }
+
     function onMenu() as Boolean {
-        // In English: menus use the system font, which has no Hebrew.
-        var menu = new WatchUi.Menu2({ :title => "Kakas" });
-        menu.addItem(new WatchUi.MenuItem("Refresh", null, :refresh, null));
-        menu.addItem(new WatchUi.MenuItem("Disconnect", "Unpair this watch", :unpair, null));
-        WatchUi.pushView(menu, new KakasMenuDelegate(_view), WatchUi.SLIDE_UP);
+        WatchUi.pushView(
+            HebMenu.make(_view, "קקסיה", [[:refresh, "רענון", null], [:unpair, "ניתוק השעון", WARN_COLOR]]),
+            new KakasMenuDelegate(_view), WatchUi.SLIDE_UP);
         return true;
+    }
+}
+
+const WARN_COLOR = 0xFF8A65;
+
+// Menus drawn in the app's own Hebrew font (the system font has no Hebrew).
+module HebMenu {
+    function make(view as MainView, title as String, items as Array) as WatchUi.CustomMenu {
+        var menu = new WatchUi.CustomMenu(84, Graphics.COLOR_BLACK, { :title => new MenuTitle(view.fontL(), title) });
+        for (var i = 0; i < items.size(); i++) {
+            var it = items[i] as Array;
+            menu.addItem(new HebItem(it[0], it[1] as String, it[2], view.fontL()));
+        }
+        return menu;
+    }
+}
+
+class MenuTitle extends WatchUi.Drawable {
+    private var _font;
+    private var _text as String;
+
+    function initialize(font, text as String) {
+        Drawable.initialize({});
+        _font = font;
+        _text = text;
+    }
+
+    function draw(dc as Dc) as Void {
+        dc.setColor(0x4FA3FF, Graphics.COLOR_TRANSPARENT);
+        var w = dc.getWidth();
+        dc.drawText(w / 2, dc.getHeight() * 2 / 3, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+}
+
+class HebItem extends WatchUi.CustomMenuItem {
+    private var _text as String;
+    private var _color;
+    private var _font;
+
+    function initialize(id, text as String, color, font) {
+        CustomMenuItem.initialize(id, {});
+        _text = text;
+        _color = color;
+        _font = font;
+    }
+
+    function draw(dc as Dc) as Void {
+        var w = dc.getWidth();
+        var h = dc.getHeight();
+        // The menu marks the focused item itself.
+        dc.setColor(_color != null ? _color as Number : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
 
@@ -528,27 +684,20 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
-        WatchUi.popView(WatchUi.SLIDE_DOWN);
-        if (item.getId() == :refresh) {
+        var id = item.getId();
+        if (id == :refresh) {
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
             _view.refresh();
-        } else if (item.getId() == :unpair) {
-            WatchUi.pushView(new WatchUi.Confirmation("Unpair watch?"), new UnpairConfirm(_view), WatchUi.SLIDE_UP);
-        }
-    }
-}
-
-class UnpairConfirm extends WatchUi.ConfirmationDelegate {
-    private var _view as MainView;
-
-    function initialize(view as MainView) {
-        ConfirmationDelegate.initialize();
-        _view = view;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
+        } else if (id == :unpair) {
+            // Asked first, with "cancel" on top.
+            WatchUi.switchToView(
+                HebMenu.make(_view, "לנתק את השעון?", [[:cancel, "ביטול", null], [:yes, "ניתוק", WARN_COLOR]]),
+                new KakasMenuDelegate(_view), WatchUi.SLIDE_LEFT);
+        } else if (id == :yes) {
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
             _view.unpair();
+        } else {
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
         }
-        return true;
     }
 }

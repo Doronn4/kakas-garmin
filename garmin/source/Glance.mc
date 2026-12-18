@@ -36,7 +36,8 @@ class KakasGlance extends WatchUi.GlanceView {
         var r1 = w - h * 9 / 20;
         var r2 = w - h / 10;
         dc.drawText(r1, h / 3, _font, Rtl.fit(dc, next, _font, r1), just);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        // An old summary says so in the second line, in orange.
+        dc.setColor(Store.old(sum) ? 0xFF8A65 : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(r2, h * 3 / 4, _font, Rtl.fit(dc, second, _font, r2), just);
     }
 }

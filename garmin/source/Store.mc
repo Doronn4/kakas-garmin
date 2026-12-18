@@ -92,6 +92,15 @@ module Store {
         return v instanceof Array ? v : [];
     }
 
+    // Today's summary, but more than an hour old (the phone has not been reachable).
+    function old(sum) as Boolean {
+        if (sum == null || !today().equals(sum.get("day"))) {
+            return false;
+        }
+        var upd = minutes(sum.get("upd"));
+        return upd >= 0 && nowMinutes() - upd > 60;
+    }
+
     // The glance's two lines: the event now or next, and what is open.
     function nextLine(sum) as String {
         if (token() == null) {
@@ -128,6 +137,9 @@ module Store {
     function countsLine(sum) as String {
         if (sum == null || token() == null) {
             return "";
+        }
+        if (old(sum)) {
+            return "לא עודכן מאז " + sum.get("upd");
         }
         var parts = [] as Array<String>;
         if (num(sum, "inq") > 0) {
