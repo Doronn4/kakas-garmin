@@ -156,7 +156,9 @@ const plain = (s: string): string =>
         return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
       }
       return ENTITIES[e.toLowerCase()] ?? m;
-    });
+    })
+    // A link is useless on a watch, and wider than its screen.
+    .replace(/\b(?:https?:\/\/|www\.)\S*?(?=[.,;:!?)"'\]]*(?:\s|$))/gi, '(קישור)');
 
 const oneLine = (v: unknown, max: number): string => {
   const s = plain(String(v ?? '')).replace(/\s+/g, ' ').trim();
