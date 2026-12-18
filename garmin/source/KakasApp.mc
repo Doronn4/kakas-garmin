@@ -1,0 +1,84 @@
+// Kakas for Garmin: a glance with the next event of the day and what is open, and a page
+// with today's and tomorrow's schedule, open tasks, polls, forms and recent messages.
+// The data comes from the Kakas server (the Cloudflare Worker), which reads kakas.org as
+// the user; the watch only keeps its own pairing token and the last summary.
+import Toybox.Application;
+import Toybox.Background;
+import Toybox.Communications;
+import Toybox.Lang;
+import Toybox.System;
+import Toybox.Time;
+import Toybox.WatchUi;
+
+(:background, :glance)
+class KakasApp extends Application.AppBase {
+    function initialize() {
+        AppBase.initialize();
+    }
+
+    function onStart(state as Dictionary?) as Void {
+    }
+
+    function onStop(state as Dictionary?) as Void {
+    }
+
+    (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
+    function getInitialView() as [Views] or [Views, InputDelegates] {
+        Store.schedule();
+        var view = new MainView();
+        return [view, new MainDelegate(view)];
+    }
+
+    (:typecheck(disableBackgroundCheck))
+    function getGlanceView() as [GlanceView] or [GlanceView, GlanceViewDelegate] or Null {
+        Store.schedule();
+        return [new KakasGlance()];
+    }
+
+    (:typecheck(disableGlanceCheck))
+    function getServiceDelegate() as [ServiceDelegate] {
+        return [new KakasService()];
+    }
+
+    // The background already saved what it fetched; just redraw.
+    (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
+    function onBackgroundData(data as PersistableType) as Void {
+        WatchUi.requestUpdate();
+    }
+}
+
+// Every 15 minutes, even when the app is closed: fetch a small summary and save it, so the
+// glance is fresh the moment it is shown.
+(:background)
+class KakasService extends System.ServiceDelegate {
+    function initialize() {
+        ServiceDelegate.initialize();
+    }
+
+    function onTemporalEvent() as Void {
+        var t = Store.token();
+        if (t == null || !Store.configured()) {
+            Background.exit(null);
+            return;
+        }
+        Communications.makeWebRequest(
+            Store.server() + "/watch/summary",
+            { "lite" => "1" },
+            {
+                :method => Communications.HTTP_REQUEST_METHOD_GET,
+                :headers => { "Authorization" => "Bearer " + t },
+                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
+            },
+            method(:onSummary)
+        );
+    }
+
+    function onSummary(code, data) as Void {
+        if (code == 200 && data instanceof Dictionary) {
+            Store.save(data);
+        } else if (code == 401) {
+            Store.setToken(null); // unpaired on the server, or the site session ended
+        }
+        Background.exit(code);
+    }
+}
