@@ -17,6 +17,7 @@ import OAuthProvider, {
 } from '@cloudflare/workers-oauth-provider';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { buildServer } from './tools';
+import { pairLink, pairPoll, pairStart, summary as watchSummary, unpair } from './watch';
 import {
   Rest,
   SupabaseAuthError,
@@ -124,6 +125,21 @@ ${codeField}
 <p><button class="go" name="decision" value="approve">אישור וחיבור</button> <button class="no" name="decision" value="deny">ביטול</button></p></form>`;
 }
 
+function watchPairPage(origin: string, error?: string, done = false): string {
+  if (done) {
+    return `<h1>השעון חובר ✓</h1><p>תוך כמה שניות השעון יציג את הנתונים מהקקסיה.</p><p class="muted">כדי לנתק: בשעון, בתפריט של האפליקציה (לחיצה ארוכה על UP), "ניתוק".</p>`;
+  }
+  return `<h1>חיבור שעון Garmin לקקסיה</h1>
+${error ? `<p class="err">${escape(error)}</p>` : ''}
+<form method="post">
+<p><label for="pair"><strong>הקוד שמוצג בשעון</strong></label></p>
+<p><input id="pair" name="pair" inputmode="numeric" autocomplete="one-time-code" placeholder="1234-5678" style="font:inherit;font-size:1.4rem;width:100%;box-sizing:border-box;padding:.5rem;border:1px solid #c7d0db;border-radius:10px;direction:ltr;text-align:center"></p>
+<p><label for="code"><strong>קוד חיבור מהקקסיה</strong></label></p>
+<textarea id="code" name="code" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="הדבק כאן את הקוד מהסימנייה"></textarea>
+<p class="muted">אין לך קוד? <a href="${escape(origin)}/help" target="_blank">ככה משיגים אותו</a>. כל חיבור צריך קוד חדש: גם אם Claude כבר מחובר, מוציאים קוד חדש לשעון.</p>
+<p><button class="go">חיבור השעון</button></p></form>`;
+}
+
 /** The refresh token, whether the user pasted it alone or the whole stored session JSON. */
 export function parseConnectionCode(raw: string): string | null {
   const text = raw.trim().replace(/^["']|["']$/g, '');
@@ -222,6 +238,21 @@ const authHandler: ExportedHandler<Env> = {
           return new Response(null, { status: 302, headers });
         }
         return finish(oauth, request, await exchangeCode(cfg(env), code, data.verifier), headers);
+      }
+
+      if (url.pathname === '/watch/pair/start' && req.method === 'POST') return pairStart(env, url.origin);
+      if (url.pathname === '/watch/pair/poll' && req.method === 'POST') return pairPoll(env, req);
+      if (url.pathname === '/watch/summary' && req.method === 'GET') return watchSummary(env, req);
+      if (url.pathname === '/watch/unpair' && req.method === 'POST') return unpair(env, req);
+      if (url.pathname === '/w') {
+        if (req.method !== 'POST') return page('חיבור שעון', watchPairPage(url.origin));
+        const form = await req.formData();
+        const code = parseConnectionCode(String(form.get('code') ?? ''));
+        if (!code) return page('חיבור שעון', watchPairPage(url.origin, 'לא הודבק קוד חיבור תקין.'), 400);
+        const result = await pairLink(env, String(form.get('pair') ?? ''), code);
+        if (result === 'bad_pair_code') return page('חיבור שעון', watchPairPage(url.origin, 'הקוד מהשעון לא נמצא או שפג תוקפו. פותחים שוב את האפליקציה בשעון ומקבלים קוד חדש.'), 400);
+        if (result === 'bad_connection_code') return page('חיבור שעון', watchPairPage(url.origin, 'קוד החיבור לא תקף, או שכבר נעשה בו שימוש. מוציאים קוד חדש עם הסימנייה.'), 400);
+        return page('חיבור שעון', watchPairPage(url.origin, undefined, true));
       }
 
       if (url.pathname === '/help') return page('קוד חיבור לקקסיה', helpPage(url.origin));

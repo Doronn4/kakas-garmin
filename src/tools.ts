@@ -37,7 +37,7 @@ export function clean(value: any): any {
 }
 
 /** Who is asking, and which companies (פלוגות) share their course. Loaded once per request. */
-class UserContext {
+export class UserContext {
   private mePromise?: Promise<Row>;
   private companiesPromise?: Promise<Row[]>;
   constructor(

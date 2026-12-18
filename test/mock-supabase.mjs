@@ -14,13 +14,13 @@ export const log = [];
 const tables = {
   users: [{ id: ME, company_id: CO, team: 'צוות 3', role: 'user', position: 'חניך', full_name: 'Test User' }],
   company: [{ id: CO, name: 'פלוגה א', course_id: 'k1' }, { id: CO2, name: 'פלוגה ב', course_id: 'k1' }],
-  daily_schedule: [{ id: 'd1', company_id: CO, date: today, events: [{ time: '08:00', title: 'מסדר בוקר' }] }],
-  team_schedule: [{ id: 't1', company_id: CO, team: 'צוות 3', date: today, events: [{ time: '10:00', title: 'שיעור ניווט' }] }],
+  daily_schedule: [{ id: 'd1', company_id: CO, date: today, events: [{ time_start: '08:00', time_end: '08:30', title: 'מסדר בוקר' }, { time_start: '13:00', time_end: '14:00', title: 'ארוחת צהריים', hidden: true }, { time_start: '16:00', time_end: '18:00', title: 'שיעור טקטיקה (כיתה 3)', location: 'בניין 12' }] }],
+  team_schedule: [{ id: 't1', company_id: CO, team: 'צוות 3', date: today, events: [{ time_start: '10:00', time_end: '12:00', title: 'שיעור ניווט' }] }],
   personal_schedule: [],
   course_array_member: [{ user_id: ME, array_id: 'a1' }],
-  array_schedule: [{ id: 'as1', array_id: 'a1', date: today, events: [{ time: '14:00', title: 'הרצאת מערך' }] }],
+  array_schedule: [{ id: 'as1', array_id: 'a1', date: today, events: [{ time_start: '14:00', time_end: '15:00', title: 'הרצאת מערך' }] }],
   logistics_task: [{ id: 'lt1', title: 'החזרת ציוד', task_date: today, time_start: '09:00' }],
-  logistics_task_assignment: [{ id: 'la1', task_id: 'lt1', company_id: CO, status: 'pending', logistics_task: { id: 'lt1', title: 'החזרת ציוד' } }],
+  logistics_task_assignment: [{ id: 'la1', task_id: 'lt1', company_id: CO, status: 'pending', logistics_task: { id: 'lt1', title: 'החזרת ציוד', task_date: today, time_start: '09:00:00' } }],
   inquiry: [
     { id: 'i1', company_id: CO, subject: 'בקשת יציאה', status: 'open', submitter_id: ME, last_activity_at: '2026-12-16T10:00:00Z', last_activity_user_id: 'x' },
     { id: 'i2', company_id: CO, subject: 'תקלה בחדר', status: 'closed', submitter_id: 'x', last_activity_at: '2026-12-10T10:00:00Z', last_activity_user_id: 'x' },
@@ -32,11 +32,11 @@ const tables = {
     { id: 'f2', company_id: CO, title: 'טופס ישן', closes_at: '2020-01-01T00:00:00Z', fields: [] },
   ],
   form_response: [],
-  poll: [{ id: 'p1', company_id: CO, question: 'איפה ארוחת סיום?', is_completed: false }],
+  poll: [{ id: 'p1', company_id: CO, title: 'איפה ארוחת סיום?', is_completed: false }, { id: 'p2', company_id: CO, title: 'צבע חולצת מחזור', is_completed: false }],
   poll_vote: [{ id: 'v1', poll_id: 'p1', voter_id: ME, option: 1 }],
   link: [{ id: 'l1', company_id: CO, title: 'טופס גימלים', url: 'https://example.org/gimel', category_id: 'c1' }],
   link_category: [{ id: 'c1', company_id: CO, name: 'מנהלה' }],
-  message: [{ id: 'msg1', company_id: CO, body: 'מחר מדים א', is_hidden: false, expires_at: null, image: 'r2://abc.jpg' }],
+  message: [{ id: 'msg1', company_id: CO, title: 'תזכורת', content: 'מחר מדים א\nבשעה 07:30 במגרש', is_hidden: false, expires_at: null, image: 'r2://abc.jpg' }],
 };
 
 function json(res, status, body) {
