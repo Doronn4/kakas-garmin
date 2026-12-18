@@ -4,6 +4,7 @@ import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.PersistedContent;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -78,7 +79,7 @@ class MainView extends WatchUi.View {
         );
     }
 
-    function onSummary(code, data) as Void {
+    function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         _busy = false;
         if (code == 200 && data instanceof Dictionary) {
             Store.save(data);
@@ -114,7 +115,7 @@ class MainView extends WatchUi.View {
         );
     }
 
-    function onPairStart(code, data) as Void {
+    function onPairStart(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         if (code == 200 && data instanceof Dictionary) {
             _pair = data;
             _status = null;
@@ -143,7 +144,7 @@ class MainView extends WatchUi.View {
         );
     }
 
-    function onPoll(code, data) as Void {
+    function onPoll(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         _busy = false;
         if (code == 200 && data instanceof Dictionary && data.get("token") instanceof String) {
             stopTimer();
@@ -177,7 +178,7 @@ class MainView extends WatchUi.View {
         startPairing();
     }
 
-    function onUnpaired(code, data) as Void {
+    function onUnpaired(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
     }
 
     private function stopTimer() as Void {
@@ -234,7 +235,7 @@ class MainView extends WatchUi.View {
         var right = cx + COLUMN / 2;
         var y = _top - _offset;
         for (var i = 0; i < _rows.size(); i++) {
-            var r = _rows[i] as Array;
+            var r = (_rows as Array)[i] as Array;
             var h = r[4] as Number;
             if (y >= _top - 1 && y + h <= _bottom + 1) {
                 var mid = y + h / 2;
@@ -428,7 +429,7 @@ class MainView extends WatchUi.View {
     private function finish() as Void {
         _height = 0;
         for (var i = 0; i < _rows.size(); i++) {
-            _height += (_rows[i] as Array)[4] as Number;
+            _height += ((_rows as Array)[i] as Array)[4] as Number;
         }
     }
 }

@@ -6,6 +6,7 @@ import Toybox.Application;
 import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Lang;
+import Toybox.PersistedContent;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.WatchUi;
@@ -73,7 +74,7 @@ class KakasService extends System.ServiceDelegate {
         );
     }
 
-    function onSummary(code, data) as Void {
+    function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         if (code == 200 && data instanceof Dictionary) {
             Store.save(data);
         } else if (code == 401) {

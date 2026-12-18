@@ -35,14 +35,14 @@ module Store {
         }
     }
 
-    function summary() {
+    function summary() as Dictionary? {
         var s = Application.Storage.getValue("sum");
         return s instanceof Dictionary ? s : null;
     }
 
     // A summary from the server. The background's is "lite" (today only, no lists):
     // on the same day it updates the full one instead of replacing it.
-    function save(d) as Void {
+    function save(d as Dictionary) as Void {
         var cur = summary();
         var day = d.get("day");
         if (cur != null && day != null && day.equals(cur.get("day"))) {
