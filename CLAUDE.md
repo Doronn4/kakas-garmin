@@ -9,7 +9,7 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
   (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
   and a scrolling screen for each tile.
 
-Live server: `https://kakas-mcp.phototakeoutfix.workers.dev` (also `ServerUrl` in
+Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 `garmin/resources/settings/properties.xml`; keep it there).
 
 ## Rules

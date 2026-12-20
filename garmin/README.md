@@ -9,7 +9,7 @@
   - לחיצה ארוכה על UP: תפריט עם רענון וניתוק.
 - **רענון ברקע** כל 15 דקות, כך שה-Glance מעודכן גם בלי לפתוח את האפליקציה.
 
-הנתונים מגיעים מהשרת `https://kakas-mcp.phototakeoutfix.workers.dev` (אותו שרת של ה-connector ל-Claude), דרך אפליקציית Garmin Connect בטלפון. השעון שומר רק את טוקן הצימוד ואת הסיכום האחרון.
+הנתונים מגיעים מהשרת `https://kakas-mcp.doronm.workers.dev` (אותו שרת של ה-connector ל-Claude), דרך אפליקציית Garmin Connect בטלפון. השעון שומר רק את טוקן הצימוד ואת הסיכום האחרון.
 
 ![תצוגה מקדימה](preview.png)
 

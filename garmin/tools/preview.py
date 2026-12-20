@@ -174,7 +174,7 @@ def pairing(S, L, XL):
     L.draw(img, cx, 80, fit('חיבור לקקסיה', L, 300), ACCENT, 'center')
     S.draw(img, cx, 140, fit('בטלפון, היכנסו אל', S, 340), WHITE, 'center')
     S.draw(img, cx, 182, 'kakas-mcp.', WHITE, 'center')
-    S.draw(img, cx, 220, 'phototakeoutfix.workers.dev/w', WHITE, 'center')
+    S.draw(img, cx, 220, 'doronm.workers.dev/w', WHITE, 'center')
     S.draw(img, cx, 266, fit('והקלידו את הקוד:', S, 340), WHITE, 'center')
     XL.draw(img, cx, 332, '4831-9204', ACCENT, 'center')
     S.draw(img, cx, 396, fit('+ קוד חיבור מהסימנייה', S, 300), LT, 'center')
