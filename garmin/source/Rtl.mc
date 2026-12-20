@@ -86,6 +86,20 @@ module Rtl {
         return out;
     }
 
+    // A NO-BREAK SPACE (U+00A0) keeps two words on one line ("עד 16:30"); it is drawn as
+    // a space, as the fonts have no glyph for it.
+    function unglue(w as String) as String {
+        if (w.find((0xA0 as Number).toChar().toString()) == null) {
+            return w;
+        }
+        var a = w.toCharArray();
+        var out = "";
+        for (var i = 0; i < a.size(); i++) {
+            out += a[i].toNumber() == 0xA0 ? " " : a[i].toString();
+        }
+        return out;
+    }
+
     function words(s as String) as Array<String> {
         var a = s.toCharArray();
         var res = [] as Array<String>;
@@ -108,7 +122,7 @@ module Rtl {
 
     // `s` wrapped to `width` pixels, ready to draw (Hebrew lines in display order).
     function wrap(dc as Dc, s as String, font, width as Number) as Array<String> {
-        var lines = split(dc, s, font, width);
+        var lines = split(dc, s, font, width, 0);
         if (hasHeb(s)) {
             for (var i = 0; i < lines.size(); i++) {
                 lines[i] = line(lines[i]);
@@ -117,15 +131,18 @@ module Rtl {
         return lines;
     }
 
-    // `s` wrapped to `width` pixels, in reading order.
-    function split(dc as Dc, s as String, font, width as Number) as Array<String> {
+    // `s` wrapped to `width` pixels, in reading order: its first `max` lines (0: all).
+    function split(dc as Dc, s as String, font, width as Number, max as Number) as Array<String> {
         var ws = words(s);
         var space = dc.getTextWidthInPixels(" ", font);
         var lines = [] as Array<String>;
         var cur = "";
         var lw = 0;
         for (var i = 0; i < ws.size(); i++) {
-            var w = ws[i];
+            if (max > 0 && lines.size() >= max) {
+                return lines;
+            }
+            var w = unglue(ws[i]);
             var ww = dc.getTextWidthInPixels(w, font);
             if (ww > width) {
                 // A word wider than the column (a code, a long name): break it where it must.
@@ -152,7 +169,7 @@ module Rtl {
             lw += (cur.length() > 0 ? space : 0) + ww;
             cur += (cur.length() > 0 ? " " : "") + w;
         }
-        if (cur.length() > 0) {
+        if (cur.length() > 0 && (max == 0 || lines.size() < max)) {
             lines.add(cur);
         }
         return lines;
@@ -160,11 +177,16 @@ module Rtl {
 
     // The first line of `s` within `width`, with an ellipsis at its end if there is more.
     function fit(dc as Dc, s as String, font, width as Number) as String {
-        var whole = wrap(dc, s, font, width);
-        if (whole.size() <= 1) {
-            return whole.size() == 1 ? whole[0] : "";
+        var two = split(dc, s, font, width, 2);
+        if (two.size() <= 1) {
+            return two.size() == 1 ? (hasHeb(two[0]) ? line(two[0]) : two[0]) : "";
         }
-        var first = split(dc, s, font, width - dc.getTextWidthInPixels("…", font))[0];
+        return cut(dc, s, font, width);
+    }
+
+    // The first line of `s` within `width`, always with an ellipsis at its end.
+    function cut(dc as Dc, s as String, font, width as Number) as String {
+        var first = split(dc, s, font, width - dc.getTextWidthInPixels("…", font), 1)[0];
         var heb = hasHeb(s);
         // Not "a · b · …": drop a separator left at the end.
         if (first.length() > 2 && first.substring(first.length() - 2, first.length()).equals(" ·")) {

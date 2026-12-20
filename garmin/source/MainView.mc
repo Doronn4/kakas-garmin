@@ -6,6 +6,7 @@ import Toybox.Communications;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.PersistedContent;
+import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -13,7 +14,7 @@ class MainView extends WatchUi.View {
     private const ACCENT = 0x4FA3FF;
     private const NOW = 0x5BD67A;
     private const WARN = 0xFF8A65;
-    private const COLUMN = 300;  // text column width, centred on the round screen
+    private var COLUMN = 300;    // text column width, centred on the round screen (454 px)
     private const TIME_W = 82;   // the events' time column, at the right of the column
 
     private var _s;
@@ -35,6 +36,8 @@ class MainView extends WatchUi.View {
 
     function initialize() {
         View.initialize();
+        // The column narrows with a smaller screen, to stay inside its round edge.
+        COLUMN = System.getDeviceSettings().screenWidth * 300 / 454;
         _s = WatchUi.loadResource(Rez.Fonts.HebS);
         _l = WatchUi.loadResource(Rez.Fonts.HebL);
         _xl = WatchUi.loadResource(Rez.Fonts.HebXL);
@@ -334,29 +337,31 @@ class MainView extends WatchUi.View {
 
     private function drawPairing(dc as Dc) as Void {
         var cx = dc.getWidth() / 2;
+        var k = dc.getHeight();          // laid out for 454 px, scaled to the screen
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         dc.setColor(ACCENT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, 80, _l, Rtl.fit(dc, "חיבור לקקסיה", _l, 300), c);
+        dc.drawText(cx, k * 80 / 454, _l, Rtl.fit(dc, "חיבור לקקסיה", _l, k * 300 / 454), c);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, 140, _s, Rtl.fit(dc, "בטלפון, היכנסו אל", _s, 340), c);
+        dc.drawText(cx, k * 140 / 454, _s, Rtl.fit(dc, "בטלפון, היכנסו אל", _s, k * 340 / 454), c);
         // The address in two lines if it is too wide: break after its first dot.
         var url = _pair.get("url") instanceof String ? _pair.get("url") as String : "";
-        var y = 182;
-        if (dc.getTextWidthInPixels(url, _s) > 380 && url.find(".") != null) {
+        var y = k * 182 / 454;
+        if (dc.getTextWidthInPixels(url, _s) > k * 380 / 454 && url.find(".") != null) {
             var dot = url.find(".") as Number;
             dc.drawText(cx, y, _s, url.substring(0, dot + 1), c);
-            y += 38;
+            y += k * 38 / 454;
             dc.drawText(cx, y, _s, url.substring(dot + 1, url.length()), c);
         } else {
             dc.drawText(cx, y, _s, url, c);
         }
-        dc.drawText(cx, y + 46, _s, Rtl.fit(dc, "והקלידו את הקוד:", _s, 340), c);
+        dc.drawText(cx, y + k * 46 / 454, _s, Rtl.fit(dc, "והקלידו את הקוד:", _s, k * 340 / 454), c);
         dc.setColor(ACCENT, Graphics.COLOR_TRANSPARENT);
         var code = _pair.get("user_code") instanceof String ? _pair.get("user_code") as String : "";
-        dc.drawText(cx, y + 112, _xl, code, c);
+        dc.drawText(cx, y + k * 112 / 454, _xl, code, c);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y + 176, _s, Rtl.fit(dc, "+ קוד חיבור מהסימנייה", _s, 300), c);
+        dc.drawText(cx, y + k * 176 / 454, _s, Rtl.fit(dc, "+ קוד חיבור מהסימנייה", _s, k * 300 / 454), c);
     }
+
 
     // All rows, wrapped once per summary.
     private function build(dc as Dc) as Void {
@@ -451,7 +456,7 @@ class MainView extends WatchUi.View {
                 }
                 var first = _rows.size();
                 var body = m[1] as String;
-                var lines = Rtl.split(dc, body, _s, COLUMN);
+                var lines = Rtl.split(dc, body, _s, COLUMN, _open.hasKey(i) ? 0 : 4);
                 if (lines.size() <= 3 || _open.hasKey(i)) {
                     add(dc, body, _s, Graphics.COLOR_WHITE, right);
                     if (lines.size() > 3) {
@@ -462,11 +467,8 @@ class MainView extends WatchUi.View {
                     for (var j = 0; j < 2; j++) {
                         _rows.add([heb ? Rtl.line(lines[j]) : lines[j], _s, Graphics.COLOR_WHITE, right, 38, 0, null]);
                     }
-                    var rest = lines[2];
-                    for (var j = 3; j < lines.size(); j++) {
-                        rest += " " + lines[j];
-                    }
-                    _rows.add([Rtl.fit(dc, rest, _s, COLUMN), _s, Graphics.COLOR_WHITE, right, 38, 0, null]);
+                    // The third line ends in "…": there is more (a fourth line at least).
+                    _rows.add([Rtl.cut(dc, lines[2] + " " + lines[3], _s, COLUMN), _s, Graphics.COLOR_WHITE, right, 38, 0, null]);
                     add(dc, "הקישו להמשך", _s, Graphics.COLOR_DK_GRAY, right);
                 }
                 if (lines.size() > 3) {
@@ -475,7 +477,7 @@ class MainView extends WatchUi.View {
                 gap();
             }
         }
-        add(dc, "START לרענון", _s, Graphics.COLOR_DK_GRAY, center);
+        add(dc, System.getDeviceSettings().isTouchScreen ? "הקישו לרענון" : "START לרענון", _s, Graphics.COLOR_DK_GRAY, center);
         finish();
     }
 
@@ -510,9 +512,11 @@ class MainView extends WatchUi.View {
             for (var j = 0; j < lines.size(); j++) {
                 _rows.add([lines[j], _s, color, Graphics.TEXT_JUSTIFY_RIGHT, 38, TIME_W, j == 0 ? e[0] : null]);
             }
-            var more = (e[1] as String).length() > 0 ? "עד " + e[1] : "";
+            // A no-break space (U+00A0) keeps "עד" with its time.
+            var nb = (0xA0 as Number).toChar().toString();
+            var more = (e[1] as String).length() > 0 ? "עד" + nb + e[1] : "";
             if (isNow) {
-                more = more.length() > 0 ? "עכשיו · " + more : "עכשיו";
+                more = more.length() > 0 ? "עכשיו " + more : "עכשיו";
             }
             if (e.size() > 3 && e[3] instanceof String && (e[3] as String).length() > 0) {
                 more += (more.length() > 0 ? " · " : "") + e[3];

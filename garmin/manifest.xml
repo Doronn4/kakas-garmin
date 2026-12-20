@@ -3,6 +3,7 @@
     <iq:application entry="KakasApp" id="d67fa9167e5244d68f38a5dbb1d9b03b" launcherIcon="@Drawables.LauncherIcon" minApiLevel="4.2.0" name="@Strings.AppName" type="widget" version="1.0.0">
         <iq:products>
             <iq:product id="fr965"/>
+            <iq:product id="venu2"/>
         </iq:products>
         <iq:permissions>
             <iq:uses-permission id="Background"/>
