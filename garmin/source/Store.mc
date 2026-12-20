@@ -135,6 +135,18 @@ module Store {
         if (old(sum)) {
             return "לא עודכן מאז " + sum.get("upd");
         }
+        return counts(sum);
+    }
+
+    // An event is over at its end, or an hour after its start if it has no end.
+    function isOver(e as Array, now as Number) as Boolean {
+        var start = minutes(e[0]);
+        var end = minutes(e[1]);
+        return (end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now);
+    }
+
+    // How much is open: "פניות 1 · סקרים 3", or "אין משהו פתוח".
+    function counts(sum) as String {
         var parts = [] as Array<String>;
         if (num(sum, "inq") > 0) {
             parts.add("פניות " + num(sum, "inq"));

@@ -1,68 +1,104 @@
-// The page: pairing when the watch has no token yet, else the summary as one scrolling
-// column: today's schedule, what is open, and recent messages.
+// The app's first screen: pairing while the watch has no token, else the home screen:
+// three tiles (today, what is open, messages), each opening its own screen (SectionView).
+// This view also does the talking to the server: the summary, pairing and unpairing.
 import Toybox.Attention;
 import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.PersistedContent;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
-class MainView extends WatchUi.View {
-    private const ACCENT = 0x4FA3FF;
-    private const NOW = 0x5BD67A;
-    private const WARN = 0xFF8A65;
-    private var COLUMN = 300;    // text column width, centred on the round screen (454 px)
-    private const TIME_W = 82;   // the events' time column, at the right of the column
+// Colours, fonts and icons the screens share.
+module Ui {
+    const ACCENT = 0x4FA3FF;
+    const NOW = 0x5BD67A;
+    const WARN = 0xFF8A65;
+    const CARD = 0x1C1C1C;
+    const CARD_NOW = 0x10301C;
+    const CARD_FOCUS = 0x173452;
+    const CHIP = 0x333333;
 
-    private var _s;
-    private var _l;
-    private var _xl;
-    // Rows of the page: [text in display order, font, colour, justification, height,
-    // inset from the column's right edge, text at the right edge (the time) or null].
-    private var _rows = null;
-    private var _height = 0;     // of all rows
-    private var _offset = 0;
-    private var _status = null;  // a message instead of / above the data
+    var fs = null;       // Hebrew fonts: small, large, extra large
+    var fl = null;
+    var fxl = null;
+    var version = 0;     // bumped on every new summary, so the screens rebuild
+
+    function load() as Void {
+        if (fs == null) {
+            fs = WatchUi.loadResource(Rez.Fonts.HebS);
+            fl = WatchUi.loadResource(Rez.Fonts.HebL);
+            fxl = WatchUi.loadResource(Rez.Fonts.HebXL);
+        }
+    }
+
+    // 0: a clock, 1: a ticked box, 2: a speech bubble; `r` is its half size.
+    function icon(dc as Dc, kind as Number, x as Number, y as Number, r as Number, color as Number) as Void {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(r / 5 + 1);
+        if (kind == 0) {
+            dc.drawCircle(x, y, r);
+            dc.drawLine(x, y, x, y - r * 6 / 10);
+            dc.drawLine(x, y, x + r * 5 / 10, y);
+        } else if (kind == 1) {
+            dc.drawRoundedRectangle(x - r, y - r, 2 * r, 2 * r, r / 3);
+            dc.drawLine(x - r / 2, y, x - r / 8, y + r * 4 / 10);
+            dc.drawLine(x - r / 8, y + r * 4 / 10, x + r * 6 / 10, y - r * 5 / 10);
+        } else {
+            dc.fillRoundedRectangle(x - r, y - r * 8 / 10, 2 * r, r * 3 / 2, r / 3);
+            dc.fillPolygon([[x + r / 6, y + r * 6 / 10], [x + r * 6 / 10, y + r * 6 / 10], [x + r / 2, y + r]]);
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(2);
+            dc.drawLine(x - r / 2, y - r / 3, x + r / 2, y - r / 3);
+            dc.drawLine(x - r / 2, y + r / 6, x + r / 4, y + r / 6);
+        }
+        dc.setPenWidth(1);
+    }
+
+    // A count in a filled circle.
+    function badge(dc as Dc, x as Number, y as Number, r as Number, n as Number, fill as Number) as Void {
+        dc.setColor(fill, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y, r);
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, y, fs, n > 99 ? "99" : n.toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+}
+
+class MainView extends WatchUi.View {
+    private var _status = null;  // an error, or "loading", instead of / above the data
     private var _pair = null;    // the server's answer to pair/start
     private var _timer = null;
     private var _busy = false;
-    private var _open = {};      // messages opened in full, by index
-    private var _hits = [];      // [first row, end row, message index] for taps
-    private var _top = 56;       // rows are drawn only inside this band, which the round
-    private var _bottom = 398;   // screen shows whole at the column's width
+    private var _last = 0;       // when the summary was last asked for (seconds)
+    private var _focus = 0;      // the tile picked with the buttons
+    private var _tiles = [];     // [top, bottom] of each tile, for taps
 
     function initialize() {
         View.initialize();
-        // The column narrows with a smaller screen, to stay inside its round edge.
-        COLUMN = System.getDeviceSettings().screenWidth * 300 / 454;
-        _s = WatchUi.loadResource(Rez.Fonts.HebS);
-        _l = WatchUi.loadResource(Rez.Fonts.HebL);
-        _xl = WatchUi.loadResource(Rez.Fonts.HebXL);
-    }
-
-    function fontS() {
-        return _s;
-    }
-
-    function fontL() {
-        return _l;
+        Ui.load();
     }
 
     function onShow() as Void {
         if (!Store.configured()) {
             _status = "צריך להגדיר כתובת שרת (ServerUrl) לפני הבנייה";
         } else if (Store.token() == null) {
-            startPairing();
-        } else {
+            if (_pair == null) {
+                startPairing();
+            }
+        } else if (Time.now().value() - _last > 60) {
+            // On opening, and on coming back from a screen at most once a minute.
             refresh();
         }
     }
 
     function onHide() as Void {
-        stopTimer();
+        if (_pair == null) {
+            stopTimer();
+        }
     }
 
     // ---------- network ----------
@@ -77,10 +113,10 @@ class MainView extends WatchUi.View {
             return;
         }
         _busy = true;
+        _last = Time.now().value();
         if (Store.summary() == null) {
             _status = "טוען…";
         }
-        _rows = null; // the header says "refreshing"
         WatchUi.requestUpdate();
         Communications.makeWebRequest(
             Store.server() + "/watch/summary",
@@ -96,28 +132,28 @@ class MainView extends WatchUi.View {
 
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         _busy = false;
-        _rows = null;
         if (code == 200 && data instanceof Dictionary) {
             Store.save(data);
             _status = null;
-            _open = {};
         } else if (code == 401) {
             Store.setToken(null);
-            _rows = null;
             startPairing();
             return;
         } else {
             _status = errorText(code);
-            _rows = null;
         }
+        Ui.version++;
         WatchUi.requestUpdate();
+    }
+
+    function busy() as Boolean {
+        return _busy;
     }
 
     function startPairing() as Void {
         stopTimer();
         _pair = null;
         _status = "מתחבר לשרת…";
-        _rows = null;
         WatchUi.requestUpdate();
         Communications.makeWebRequest(
             Store.server() + "/watch/pair/start",
@@ -193,7 +229,7 @@ class MainView extends WatchUi.View {
         }
         Store.setToken(null);
         Background.deleteTemporalEvent();
-        _offset = 0;
+        _focus = 0;
         startPairing();
     }
 
@@ -222,344 +258,194 @@ class MainView extends WatchUi.View {
 
     // ---------- input ----------
 
-    function scroll(dir as Number) as Void {
-        var band = _bottom - _top;
-        var max = _height - band;
-        _offset += dir * band * 2 / 3;
-        if (_offset > max) {
-            _offset = max;
+    function ready() as Boolean {
+        return _pair == null && Store.summary() != null;
+    }
+
+    function move(dir as Number) as Void {
+        if (!ready()) {
+            return;
         }
-        if (_offset < 0) {
-            _offset = 0;
-        }
+        _focus = (_focus + dir + 3) % 3;
         WatchUi.requestUpdate();
     }
 
-    // A tap on a cut message opens it in full (and closes it again).
-    function tap(y as Number) as Boolean {
-        if (_pair != null || _rows == null) {
-            return false;
+    function open(i as Number) as Void {
+        if (!ready() || i < 0 || i > 2) {
+            return;
         }
-        var at = y - _top + _offset;
-        var row = -1;
-        var top = 0;
-        for (var i = 0; i < _rows.size(); i++) {
-            var h = ((_rows as Array)[i] as Array)[4] as Number;
-            if (at >= top && at < top + h) {
-                row = i;
-                break;
-            }
-            top += h;
-        }
-        for (var i = 0; i < _hits.size(); i++) {
-            var hit = (_hits as Array)[i] as Array;
-            if (row >= (hit[0] as Number) && row < (hit[1] as Number)) {
-                var k = hit[2] as Number;
-                if (_open.hasKey(k)) {
-                    _open.remove(k);
-                } else {
-                    _open.put(k, true);
-                }
-                _rows = null;
-                WatchUi.requestUpdate();
-                return true;
+        _focus = i;
+        var v = new SectionView(i);
+        WatchUi.pushView(v, new SectionDelegate(v, self), WatchUi.SLIDE_LEFT);
+    }
+
+    function openFocused() as Void {
+        open(_focus);
+    }
+
+    // The tile at `y`, or -1.
+    function tileAt(y as Number) as Number {
+        for (var i = 0; i < _tiles.size(); i++) {
+            var t = (_tiles as Array)[i] as Array;
+            if (y >= (t[0] as Number) && y < (t[1] as Number)) {
+                return i;
             }
         }
-        return false;
+        return -1;
     }
 
     // ---------- drawing ----------
 
     function onUpdate(dc as Dc) as Void {
-        var size = dc.getHeight();
-        _top = size * 56 / 454;
-        _bottom = size - _top;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         if (_pair != null) {
             drawPairing(dc);
-            return;
+        } else {
+            drawHome(dc);
         }
-        if (_rows == null) {
-            build(dc);
-        }
-        var band = _bottom - _top;
-        if (_offset > _height - band) {
-            _offset = _height - band;
-        }
-        if (_offset < 0) {
-            _offset = 0;
-        }
-        var cx = dc.getWidth() / 2;
-        var right = cx + COLUMN / 2;
-        var y = _top - _offset;
-        for (var i = 0; i < _rows.size(); i++) {
-            var r = (_rows as Array)[i] as Array;
-            var h = r[4] as Number;
-            if (y >= _top - 1 && y + h <= _bottom + 1) {
-                var mid = y + h / 2;
-                dc.setColor(r[2] as Number, Graphics.COLOR_TRANSPARENT);
-                if (r[3] == Graphics.TEXT_JUSTIFY_CENTER) {
-                    dc.drawText(cx, mid, r[1], r[0] as String, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-                } else {
-                    dc.drawText(right - (r[5] as Number), mid, r[1], r[0] as String, Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
-                }
-                if (r[6] != null) {
-                    dc.drawText(right, mid, r[1], r[6] as String, Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
-                }
-            }
-            y += h;
-        }
-        drawScrollbar(dc, band);
     }
 
-    // Where the page is, as an arc along the right edge of the round screen.
-    private function drawScrollbar(dc as Dc, band as Number) as Void {
-        if (_height <= band) {
+    private function drawHome(dc as Dc) as Void {
+        var w = dc.getWidth();
+        var k = dc.getHeight();          // laid out for 454 px, scaled to the screen
+        var cx = w / 2;
+        var cy = k / 2;
+        var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+        var sum = Store.summary();
+        _tiles = [];
+
+        dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, k * 50 / 454, Ui.fl, Rtl.line("קקסיה"), c);
+
+        // Under the name: refreshing, when it was updated (orange if long ago), or a problem.
+        var st = null;
+        var color = Graphics.COLOR_LT_GRAY;
+        if (_busy) {
+            st = "מרענן…";
+        } else if (_status != null && sum != null) {
+            st = _status;
+            color = Ui.WARN;
+        } else if (sum != null && sum.get("upd") instanceof String) {
+            st = (Store.old(sum) ? "לא עודכן מאז " : "עודכן ") + sum.get("upd");
+            color = Store.old(sum) ? Ui.WARN : Graphics.COLOR_LT_GRAY;
+        }
+        if (st != null) {
+            dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, k * 89 / 454, Ui.fs, Rtl.fit(dc, st, Ui.fs, k * 260 / 454), c);
+        }
+        if (sum == null) {
+            // Nothing to show yet: the problem (or "loading") in the middle, in full.
+            if (_status != null) {
+                var lines = Rtl.wrap(dc, _status, Ui.fs, k * 300 / 454);
+                var y = cy - lines.size() * 19 + 19;
+                dc.setColor(_status.equals("טוען…") ? Graphics.COLOR_LT_GRAY : Ui.WARN, Graphics.COLOR_TRANSPARENT);
+                for (var i = 0; i < lines.size(); i++) {
+                    dc.drawText(cx, y + i * 38, Ui.fs, lines[i], c);
+                }
+            }
             return;
         }
-        var cx = dc.getWidth() / 2;
-        var cy = dc.getHeight() / 2;
-        var r = cx - 7;
-        var span = 50;                                   // degrees, centred on 3 o'clock
-        var thumb = span * band / _height;
-        if (thumb < 8) {
-            thumb = 8;
+
+        var stale = !Store.today().equals(sum.get("day"));
+        var now = Store.nowMinutes();
+        var ev = Store.list(sum, "ev");
+        var left = 0;
+        if (!stale) {
+            for (var i = 0; i < ev.size(); i++) {
+                if (!Store.isOver(ev[i] as Array, now)) {
+                    left++;
+                }
+            }
         }
-        var top = span / 2 - (span - thumb) * _offset / (_height - band);
-        dc.setPenWidth(5);
-        dc.setColor(0x555555, Graphics.COLOR_TRANSPARENT);
-        dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 360 - span / 2, span / 2);
-        dc.setColor(ACCENT, Graphics.COLOR_TRANSPARENT);
-        dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, (top - thumb + 360) % 360, (top + 360) % 360);
-        dc.setPenWidth(1);
+        var next = Store.nextLine(sum);
+        var open = Store.num(sum, "inq") + Store.num(sum, "lt") + Store.num(sum, "pl") + Store.num(sum, "fm");
+        var msgs = Store.list(sum, "msg");
+        var msg = "אין הודעות";
+        if (msgs.size() > 0) {
+            var m = msgs[0] as Array;
+            msg = m[0] instanceof String && (m[0] as String).length() > 0 ? m[0] as String : m[1] as String;
+        }
+        var tiles = [
+            ["היום", next, next.find("עכשיו") == 0 ? Ui.NOW : Graphics.COLOR_LT_GRAY, left, 0],
+            ["לטיפול", Store.counts(sum), Graphics.COLOR_LT_GRAY, open, 1],
+            ["הודעות", msg, Graphics.COLOR_LT_GRAY, msgs.size(), 2]
+        ];
+
+        // Three tiles, each as wide as the round screen allows at its far edge.
+        var th = k * 80 / 454;
+        var gap = k * 9 / 454;
+        var top = k * 116 / 454;
+        var rad = cx;
+        for (var i = 0; i < 3; i++) {
+            var t = tiles[i] as Array;
+            var y0 = top + i * (th + gap);
+            var y1 = y0 + th;
+            var d = (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
+            var half = Math.sqrt(rad * rad - d * d).toNumber() - k * 14 / 454;
+            if (half > k * 178 / 454) {
+                half = k * 178 / 454;
+            }
+            var x0 = cx - half;
+            var x1 = cx + half;
+            _tiles.add([y0, y1]);
+            var focused = i == _focus;
+            dc.setColor(focused ? Ui.CARD_FOCUS : Ui.CARD, Graphics.COLOR_TRANSPARENT);
+            dc.fillRoundedRectangle(x0, y0, x1 - x0, th, th / 4);
+            if (focused) {
+                dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+                dc.setPenWidth(3);
+                dc.drawRoundedRectangle(x0, y0, x1 - x0, th, th / 4);
+                dc.setPenWidth(1);
+            }
+            // The icon at the right (where Hebrew starts), the count at the left.
+            var ix = x1 - th / 2;
+            var iy = y0 + th / 2;
+            Ui.icon(dc, t[4] as Number, ix, iy, th * 22 / 100, Ui.ACCENT);
+            var n = t[3] as Number;
+            var textLeft = x0 + th / 4;
+            if (n > 0) {
+                Ui.badge(dc, x0 + th / 2, iy, th * 24 / 100, n, t[4] == 0 ? Ui.NOW : Ui.ACCENT);
+                textLeft = x0 + th;
+            }
+            var tr = ix - th / 2 + th / 10;
+            var tw = tr - textLeft;
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(tr, y0 + th * 32 / 100, Ui.fl, Rtl.fit(dc, t[0] as String, Ui.fl, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.setColor(t[2] as Number, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(tr, y0 + th * 74 / 100, Ui.fs, Rtl.fit(dc, t[1] as String, Ui.fs, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
     }
 
     private function drawPairing(dc as Dc) as Void {
         var cx = dc.getWidth() / 2;
         var k = dc.getHeight();          // laid out for 454 px, scaled to the screen
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-        dc.setColor(ACCENT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, k * 80 / 454, _l, Rtl.fit(dc, "חיבור לקקסיה", _l, k * 300 / 454), c);
+        dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, k * 80 / 454, Ui.fl, Rtl.fit(dc, "חיבור לקקסיה", Ui.fl, k * 300 / 454), c);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, k * 140 / 454, _s, Rtl.fit(dc, "בטלפון, היכנסו אל", _s, k * 340 / 454), c);
+        dc.drawText(cx, k * 140 / 454, Ui.fs, Rtl.fit(dc, "בטלפון, היכנסו אל", Ui.fs, k * 340 / 454), c);
         // The address in two lines if it is too wide: break after its first dot.
         var url = _pair.get("url") instanceof String ? _pair.get("url") as String : "";
         var y = k * 182 / 454;
-        if (dc.getTextWidthInPixels(url, _s) > k * 380 / 454 && url.find(".") != null) {
+        if (dc.getTextWidthInPixels(url, Ui.fs) > k * 380 / 454 && url.find(".") != null) {
             var dot = url.find(".") as Number;
-            dc.drawText(cx, y, _s, url.substring(0, dot + 1), c);
+            dc.drawText(cx, y, Ui.fs, url.substring(0, dot + 1), c);
             y += k * 38 / 454;
-            dc.drawText(cx, y, _s, url.substring(dot + 1, url.length()), c);
+            dc.drawText(cx, y, Ui.fs, url.substring(dot + 1, url.length()), c);
         } else {
-            dc.drawText(cx, y, _s, url, c);
+            dc.drawText(cx, y, Ui.fs, url, c);
         }
-        dc.drawText(cx, y + k * 46 / 454, _s, Rtl.fit(dc, "והקלידו את הקוד:", _s, k * 340 / 454), c);
-        dc.setColor(ACCENT, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, y + k * 46 / 454, Ui.fs, Rtl.fit(dc, "והקלידו את הקוד:", Ui.fs, k * 340 / 454), c);
+        // The code on a dark card, so it stands out.
         var code = _pair.get("user_code") instanceof String ? _pair.get("user_code") as String : "";
-        dc.drawText(cx, y + k * 112 / 454, _xl, code, c);
+        var cw = dc.getTextWidthInPixels(code, Ui.fxl) + k * 40 / 454;
+        dc.setColor(Ui.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(cx - cw / 2, y + k * 80 / 454, cw, k * 66 / 454, k * 16 / 454);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, y + k * 113 / 454, Ui.fxl, code, c);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y + k * 176 / 454, _s, Rtl.fit(dc, "+ קוד חיבור מהסימנייה", _s, k * 300 / 454), c);
-    }
-
-
-    // All rows, wrapped once per summary.
-    private function build(dc as Dc) as Void {
-        _rows = [];
-        var sum = Store.summary();
-        var center = Graphics.TEXT_JUSTIFY_CENTER;
-        var right = Graphics.TEXT_JUSTIFY_RIGHT;
-
-        add(dc, "קקסיה", _l, ACCENT, center);
-        if (_busy) {
-            add(dc, "מרענן…", _s, Graphics.COLOR_LT_GRAY, center);
-        } else if (sum != null && sum.get("upd") instanceof String) {
-            if (Store.old(sum)) {
-                add(dc, "לא עודכן מאז " + sum.get("upd"), _s, WARN, center);
-            } else {
-                add(dc, "עודכן " + sum.get("upd"), _s, Graphics.COLOR_LT_GRAY, center);
-            }
-        }
-        if (_status != null) {
-            add(dc, _status, _s, WARN, center);
-        }
-        if (sum == null) {
-            finish();
-            return;
-        }
-        var stale = !Store.today().equals(sum.get("day"));
-
-        gap();
-        add(dc, stale ? "לו\"ז (לא עדכני)" : "היום", _l, ACCENT, right);
-        events(dc, Store.list(sum, "ev"), !stale);
-
-        gap();
-        add(dc, "לטיפול", _l, ACCENT, right);
-        var any = false;
-        if (Store.num(sum, "inq") > 0) {
-            add(dc, "פניות שלא נקראו: " + Store.num(sum, "inq"), _s, Graphics.COLOR_WHITE, right);
-            any = true;
-        }
-        if (Store.num(sum, "lt") > 0) {
-            add(dc, "משימות לוגיסטיקה: " + Store.num(sum, "lt"), _s, Graphics.COLOR_WHITE, right);
-            var tasks = Store.list(sum, "ltl");
-            for (var i = 0; i < tasks.size(); i++) {
-                var t = tasks[i] as Array;
-                add(dc, "• " + join([t[0], t[1], t[2]]), _s, Graphics.COLOR_LT_GRAY, right);
-            }
-            any = true;
-        }
-        if (Store.num(sum, "pl") > 0) {
-            add(dc, "סקרים פתוחים: " + Store.num(sum, "pl"), _s, Graphics.COLOR_WHITE, right);
-            var polls = Store.list(sum, "pll");
-            for (var i = 0; i < polls.size(); i++) {
-                add(dc, "• " + polls[i], _s, Graphics.COLOR_LT_GRAY, right);
-            }
-            any = true;
-        }
-        if (Store.num(sum, "fm") > 0) {
-            add(dc, "טפסים למילוי: " + Store.num(sum, "fm"), _s, Graphics.COLOR_WHITE, right);
-            var forms = Store.list(sum, "fml");
-            for (var i = 0; i < forms.size(); i++) {
-                add(dc, "• " + forms[i], _s, Graphics.COLOR_LT_GRAY, right);
-            }
-            any = true;
-        }
-        if (!any) {
-            add(dc, "אין משהו פתוח", _s, Graphics.COLOR_LT_GRAY, right);
-        }
-
-        var msgs = Store.list(sum, "msg");
-        _hits = [];
-        if (msgs.size() > 0) {
-            gap();
-            add(dc, "הודעות", _l, ACCENT, right);
-            for (var i = 0; i < msgs.size(); i++) {
-                var m = msgs[i] as Array;
-                if (m[0] instanceof String && (m[0] as String).length() > 0) {
-                    add(dc, m[0] as String, _s, ACCENT, right);
-                }
-                var first = _rows.size();
-                var body = m[1] as String;
-                var lines = Rtl.split(dc, body, _s, COLUMN, _open.hasKey(i) ? 0 : 4);
-                if (lines.size() <= 3 || _open.hasKey(i)) {
-                    add(dc, body, _s, Graphics.COLOR_WHITE, right);
-                    if (lines.size() > 3) {
-                        add(dc, "הקישו לסגירה", _s, Graphics.COLOR_DK_GRAY, right);
-                    }
-                } else {
-                    var heb = Rtl.hasHeb(body);
-                    for (var j = 0; j < 2; j++) {
-                        _rows.add([heb ? Rtl.line(lines[j]) : lines[j], _s, Graphics.COLOR_WHITE, right, 38, 0, null]);
-                    }
-                    // The third line ends in "…": there is more (a fourth line at least).
-                    _rows.add([Rtl.cut(dc, lines[2] + " " + lines[3], _s, COLUMN), _s, Graphics.COLOR_WHITE, right, 38, 0, null]);
-                    add(dc, "הקישו להמשך", _s, Graphics.COLOR_DK_GRAY, right);
-                }
-                if (lines.size() > 3) {
-                    _hits.add([first, _rows.size(), i]);
-                }
-                gap();
-            }
-        }
-        add(dc, System.getDeviceSettings().isTouchScreen ? "הקישו לרענון" : "START לרענון", _s, Graphics.COLOR_DK_GRAY, center);
-        finish();
-    }
-
-    // Events: the start time in its own column, the title beside it, and under the title
-    // the end and the location. Past events grey, the one now green.
-    private function events(dc as Dc, ev as Array, today as Boolean) as Void {
-        if (ev.size() == 0) {
-            add(dc, "אין אירועים", _s, Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_RIGHT);
-            return;
-        }
-        var now = Store.nowMinutes();
-        // Today, what is over folds into one line: the page opens on now and next.
-        var done = today ? ended(ev) : 0;
-        if (done > 0) {
-            var text = done == ev.size() ? "כל האירועים הסתיימו" : (done == 1 ? "אירוע אחד הסתיים" : "הסתיימו " + done + " אירועים");
-            add(dc, text, _s, Graphics.COLOR_DK_GRAY, Graphics.TEXT_JUSTIFY_RIGHT);
-        }
-        for (var i = 0; i < ev.size(); i++) {
-            var e = ev[i] as Array;
-            var start = Store.minutes(e[0]);
-            var end = Store.minutes(e[1]);
-            if (today && isOver(e, now)) {
-                continue;
-            }
-            var color = Graphics.COLOR_WHITE;
-            var past = false;
-            var isNow = today && start >= 0 && start <= now && (end < 0 || now < end);
-            if (isNow) {
-                color = NOW;
-            }
-            var lines = Rtl.wrap(dc, e[2] as String, _s, COLUMN - TIME_W);
-            for (var j = 0; j < lines.size(); j++) {
-                _rows.add([lines[j], _s, color, Graphics.TEXT_JUSTIFY_RIGHT, 38, TIME_W, j == 0 ? e[0] : null]);
-            }
-            // A no-break space (U+00A0) keeps "עד" with its time.
-            var nb = (0xA0 as Number).toChar().toString();
-            var more = (e[1] as String).length() > 0 ? "עד" + nb + e[1] : "";
-            if (isNow) {
-                more = more.length() > 0 ? "עכשיו " + more : "עכשיו";
-            }
-            if (e.size() > 3 && e[3] instanceof String && (e[3] as String).length() > 0) {
-                more += (more.length() > 0 ? " · " : "") + e[3];
-            }
-            if (more.length() > 0) {
-                var sub = Rtl.wrap(dc, more, _s, COLUMN - TIME_W);
-                for (var j = 0; j < sub.size(); j++) {
-                    _rows.add([sub[j], _s, past ? Graphics.COLOR_DK_GRAY : (isNow ? NOW : Graphics.COLOR_LT_GRAY), Graphics.TEXT_JUSTIFY_RIGHT, 34, TIME_W, null]);
-                }
-            }
-        }
-    }
-
-    // An event is over at its end, or an hour after its start if it has no end.
-    private function isOver(e as Array, now as Number) as Boolean {
-        var start = Store.minutes(e[0]);
-        var end = Store.minutes(e[1]);
-        return (end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now);
-    }
-
-    private function ended(ev as Array) as Number {
-        var now = Store.nowMinutes();
-        var n = 0;
-        for (var i = 0; i < ev.size(); i++) {
-            if (isOver(ev[i] as Array, now)) {
-                n++;
-            }
-        }
-        return n;
-    }
-
-    private function join(parts as Array) as String {
-        var s = "";
-        for (var i = 0; i < parts.size(); i++) {
-            if (parts[i] instanceof String && (parts[i] as String).length() > 0) {
-                s += (s.length() > 0 ? " " : "") + parts[i];
-            }
-        }
-        return s;
-    }
-
-    private function add(dc as Dc, text as String, font, color as Number, just as Number) as Void {
-        var h = font == _xl ? 64 : (font == _l ? 50 : 38);
-        var lines = Rtl.wrap(dc, text, font, COLUMN);
-        for (var i = 0; i < lines.size(); i++) {
-            _rows.add([lines[i], font, color, just, h, 0, null]);
-        }
-    }
-
-    private function gap() as Void {
-        _rows.add(["", _s, Graphics.COLOR_BLACK, Graphics.TEXT_JUSTIFY_CENTER, 14, 0, null]);
-    }
-
-    private function finish() as Void {
-        _height = 0;
-        for (var i = 0; i < _rows.size(); i++) {
-            _height += ((_rows as Array)[i] as Array)[4] as Number;
-        }
+        dc.drawText(cx, y + k * 176 / 454, Ui.fs, Rtl.fit(dc, "+ קוד חיבור מהסימנייה", Ui.fs, k * 300 / 454), c);
     }
 }
 
@@ -572,12 +458,12 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onNextPage() as Boolean {
-        _view.scroll(1);
+        _view.move(1);
         return true;
     }
 
     function onPreviousPage() as Boolean {
-        _view.scroll(-1);
+        _view.move(-1);
         return true;
     }
 
@@ -586,41 +472,41 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
         return false;
     }
 
-    // A tap on a cut message opens it; anywhere else it refreshes, as START does.
     function onTap(evt as WatchUi.ClickEvent) as Boolean {
-        if (!_view.tap(evt.getCoordinates()[1])) {
-            _view.refresh();
-        }
+        _view.open(_view.tileAt(evt.getCoordinates()[1]));
         return true;
     }
 
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
         if (evt.getKey() == WatchUi.KEY_ENTER) {
-            _view.refresh();
+            _view.openFocused();
             return true;
         }
         return false;
     }
 
     function onMenu() as Boolean {
-        WatchUi.pushView(
-            HebMenu.make(_view, "קקסיה", [[:refresh, "רענון", null], [:unpair, "ניתוק השעון", WARN_COLOR]]),
-            new KakasMenuDelegate(_view), WatchUi.SLIDE_UP);
+        HebMenu.settings(_view, 0);
         return true;
     }
 }
 
-const WARN_COLOR = 0xFF8A65;
-
 // Menus drawn in the app's own Hebrew font (the system font has no Hebrew).
 module HebMenu {
-    function make(view as MainView, title as String, items as Array) as WatchUi.CustomMenu {
-        var menu = new WatchUi.CustomMenu(84, Graphics.COLOR_BLACK, { :title => new MenuTitle(view.fontL(), title) });
+    function make(title as String, items as Array) as WatchUi.CustomMenu {
+        var menu = new WatchUi.CustomMenu(84, Graphics.COLOR_BLACK, { :title => new MenuTitle(Ui.fl, title) });
         for (var i = 0; i < items.size(); i++) {
             var it = items[i] as Array;
-            menu.addItem(new HebItem(it[0], it[1] as String, it[2], view.fontL()));
+            menu.addItem(new HebItem(it[0], it[1] as String, it[2], Ui.fl));
         }
         return menu;
+    }
+
+    // Refresh and disconnect, from the home screen (depth 0) or a section (depth 1).
+    function settings(view as MainView, depth as Number) as Void {
+        WatchUi.pushView(
+            make("קקסיה", [[:refresh, "רענון", null], [:unpair, "ניתוק השעון", Ui.WARN]]),
+            new KakasMenuDelegate(view, depth), WatchUi.SLIDE_UP);
     }
 }
 
@@ -635,7 +521,7 @@ class MenuTitle extends WatchUi.Drawable {
     }
 
     function draw(dc as Dc) as Void {
-        dc.setColor(0x4FA3FF, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
         var w = dc.getWidth();
         dc.drawText(w / 2, dc.getHeight() * 2 / 3, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
@@ -666,10 +552,12 @@ class HebItem extends WatchUi.CustomMenuItem {
 
 class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
     private var _view as MainView;
+    private var _depth as Number;    // screens under the menu to close as well on disconnect
 
-    function initialize(view as MainView) {
+    function initialize(view as MainView, depth as Number) {
         Menu2InputDelegate.initialize();
         _view = view;
+        _depth = depth;
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -680,10 +568,13 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :unpair) {
             // Asked first, with "cancel" on top.
             WatchUi.switchToView(
-                HebMenu.make(_view, "לנתק את השעון?", [[:cancel, "ביטול", null], [:yes, "ניתוק", WARN_COLOR]]),
-                new KakasMenuDelegate(_view), WatchUi.SLIDE_LEFT);
+                HebMenu.make("לנתק את השעון?", [[:cancel, "ביטול", null], [:yes, "ניתוק", Ui.WARN]]),
+                new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_LEFT);
         } else if (id == :yes) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
+            for (var i = 0; i < _depth; i++) {
+                WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+            }
             _view.unpair();
         } else {
             WatchUi.popView(WatchUi.SLIDE_DOWN);

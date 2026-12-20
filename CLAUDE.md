@@ -1,0 +1,147 @@
+# Kakas
+
+Read-only access to kakas.org for Claude and for Garmin watches. User-facing docs are in Hebrew:
+[README.md](README.md), [server/README.md](server/README.md), [garmin/README.md](garmin/README.md).
+
+- `server/`: a Cloudflare Worker (TypeScript). It is an MCP connector for Claude (OAuth, `/mcp`) and
+  the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user; it never writes.
+- `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 965 and the Venu 2. It has a glance
+  (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
+  and a scrolling screen for each tile.
+
+Live server: `https://kakas-mcp.phototakeoutfix.workers.dev` (also `ServerUrl` in
+`garmin/resources/settings/properties.xml`; keep it there).
+
+## Rules
+
+- Never commit a developer key (`*.der`), `garmin/bin/`, or `*.prg`. The key lives outside the repo,
+  e.g. `%USERPROFILE%\.garmin\developer_key.der`.
+- Deploying `server/` changes the live service for every user: only deploy when the owner asks.
+  Run `npm run check` first.
+- A watch pairing code (from kakas.org) is as good as a login. Never ask anyone to paste one into a
+  chat. Don't complete pairing in the simulator unless asked.
+- Regenerate fonts only with `garmin/tools/make_font.py` (see Fonts below).
+
+## Server
+
+```sh
+cd server
+npm install
+npm run check        # tsc
+npx wrangler dev     # local
+npx wrangler deploy  # needs `npx wrangler login`, Node >= 22.19
+npx wrangler tail --format pretty   # live logs
+```
+
+The local end-to-end tests run against a mock Supabase: see "בדיקה מקומית" in `server/README.md`
+(`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`).
+
+- `src/index.ts`: OAuth provider, consent screen, `/mcp`, and the routing to the watch endpoints.
+- `src/tools.ts`: the MCP tools. Their queries copy the site's own (`x-acting-company` header and the
+  company/course filters).
+- `src/watch.ts`: pairing (`/watch/pair/start`, `/watch/pair/poll`, `/w`), `/watch/unpair`, and
+  `/watch/summary` (`?lite=1` for the 15-minute background fetch: today only, no lists).
+- `src/supabase.ts`: a small Supabase Auth and REST client.
+
+Summary keys the watch reads (keep them short, since watch memory is small):
+- `day`: `YYYY-MM-DD`.
+- `upd`: `HH:MM`, Israel time.
+- `ev`: today's events, `[start, end, title, location]`.
+- `inq`: the unread inquiries count.
+- `lt` / `ltl`: logistics tasks, a count and a list.
+- `pl` / `pll`: polls, a count and a list.
+- `fm` / `fml`: forms, a count and a list.
+- `msg`: messages, `[title, body]`.
+
+Text is cleaned for the watch in `oneLine()`/`plain()`: HTML stripped, entities decoded, and links
+shown as "(קישור)".
+
+PostgREST checks column names before RLS. If a `select` names a column that a table doesn't have,
+the whole summary fails (it returned 502 once: `team` exists only on `team_schedule`).
+
+## Watch app
+
+### Tools (Windows)
+
+- Java 17+, e.g. Eclipse Temurin JRE.
+- The Connect IQ SDK Manager (sign in with a Garmin account). Through it, install SDK 9.3.1 or newer
+  and the devices `fr965` and `venu2`.
+- VS Code with the Monkey C extension is optional.
+- A developer key, once and outside the repo:
+
+```sh
+openssl genrsa -out key.pem 4096
+openssl pkcs8 -topk8 -inform PEM -outform DER -in key.pem -out %USERPROFILE%\.garmin\developer_key.der -nocrypt
+```
+
+### Build, run, install
+
+```sh
+cd garmin
+monkeyc -f monkey.jungle -d fr965 -o bin/kakas.prg -y <key.der> -w
+monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
+```
+
+- Builds must pass the default type check with no warnings.
+- Simulator: start `<sdk>/bin/simulator.exe`, then run `monkeydo bin/kakas.prg fr965`. Use the same
+  `.prg` path and device id for the Venu 2.
+- In the simulator, Ctrl+M shows memory use. The glance limit is 64 KB, and it currently uses about
+  11 KB.
+- `System.println` output did not show in monkeydo's output here. To debug, draw on the screen instead.
+- Install on a watch: connect it by USB and copy the `.prg` to `Internal Storage\GARMIN\Apps`. The
+  watch shows up over MTP, not as a drive letter. It installs once unplugged.
+
+### Code map (`garmin/source`)
+
+- `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
+  every 15 minutes.
+- `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
+  glance's texts (`nextLine`, `countsLine`, `counts`, `isOver`, `old`).
+- `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
+  the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
+  A new device needs its numbers added there.
+- `MainView.mc`: pairing, network calls (summary, pairing, unpairing), the home tiles, the `Ui`
+  module (colours, fonts, drawn icons, badges), and `HebMenu` (the refresh and disconnect menu).
+- `SectionView.mc`: one section as cards in a scrolling column (events with time chips, open items
+  with count chips, messages that a tap opens in full).
+- `Rtl.mc`: Hebrew line wrapping (read the next section first).
+
+### Hebrew and right-to-left text
+
+- The firmware runs the Unicode bidi algorithm, but always in a left-to-right paragraph. So
+  `Rtl.mc` wraps lines in logical order and surrounds each Hebrew line with RLM (U+200F,
+  zero-width).
+- In a line that mixes in English (`לdrive`, `Google Drive`), `Rtl.line()` splits the line into
+  Hebrew and English runs and emits them in reverse order.
+- A no-break space (U+00A0) keeps two words on one line (`"עד" + nbsp + time`). `unglue()` draws it
+  as a normal space, because the fonts have no glyph for it.
+- The system font has no Hebrew. Never put Hebrew in `Menu2`, `Confirmation`, or other built-in UI.
+  Use `HebMenu` (a `CustomMenu` drawn with our fonts) or draw it yourself.
+
+### Fonts
+
+The fonts are Heebo bitmap fonts (`resources/fonts/heb_{g,s,l,xl}`), made with
+`tools/make_font.py`. The TTF is `Heebo[wght].ttf` from github.com/google/fonts (ofl/heebo), and it
+is not in the repo. The glance font `heb_g` (28 px) is built with `full`, so English shows too. The
+font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
+
+### Pitfalls found so far
+
+- **Taps vs START:** a `BehaviorDelegate` sends a tap to `onSelect` before `onTap`. The delegates
+  return `false` from `onSelect`, so taps reach `onTap` and START reaches `onKey(KEY_ENTER)`.
+- **Watchdog:** the Venu 2 is slower, and building a screen can trip the watchdog ("Code Executed
+  Too Long"). Keep per-character work small, and use `Rtl.split(..., max)` to stop once enough
+  lines are wrapped.
+- **Screen sizes:** lay things out for 454 px and scale by `screen / 454` (the Venu 2 is 416 px).
+  Keep text inside the round edge; the usable width at a given height is
+  `2 * sqrt(r^2 - dy^2)`.
+- **Launcher icons:** the 965 wants 65x65 (`resources/`), and the Venu 2 wants 70x70
+  (`resources-venu2/`).
+- **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`.
+
+### Adding a device
+
+1. Add it to `manifest.xml`, plus a `resources-<id>/` folder if its icon size differs.
+2. Add its glance position in `Glance.right()`.
+3. Build with no warnings, then check the glance, home screen, sections and pairing in the
+   simulator.
