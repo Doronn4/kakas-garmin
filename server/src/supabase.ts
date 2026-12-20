@@ -58,6 +58,14 @@ export function refreshSession(cfg: SupabaseConfig, refreshToken: string) {
   return tokenRequest(cfg, 'refresh_token', { refresh_token: refreshToken });
 }
 
+/** Ends one session on the site (best effort: a session that already ended is fine). */
+export async function logout(cfg: SupabaseConfig, accessToken: string): Promise<void> {
+  await fetch(`${cfg.url}/auth/v1/logout?scope=local`, {
+    method: 'POST',
+    headers: { apikey: cfg.anonKey, Authorization: `Bearer ${accessToken}` },
+  }).catch(() => undefined);
+}
+
 export async function s256(verifier: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   return btoa(String.fromCharCode(...new Uint8Array(digest)))

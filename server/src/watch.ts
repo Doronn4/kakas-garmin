@@ -1,27 +1,25 @@
 // The Garmin watch app's backend: pairing a watch, and a small summary it can show.
 //
 // Pairing works like signing in to a TV: the watch asks for a code (POST /watch/pair/start)
-// and shows it; on the phone, the user opens /w, types that code and pastes a connection
-// code from kakas.org (the same bookmarklet as for Claude). The watch, polling
-// /watch/pair/poll, then gets its own long random token. The Supabase session stays here,
-// encrypted with a key derived from that token, so KV alone reveals nothing.
-import { Rest, RestError, SupabaseAuthError, refreshSession, type SupabaseConfig } from './supabase';
+// and sends its link (/w?pair=…) to the phone. There, a browser that has signed in (see
+// account.ts) connects it with one tap. The watch, polling /watch/pair/poll, then gets its
+// own long random token, which maps to the person's account: the watch uses the one session
+// the server keeps for them. The mapping is encrypted with a key derived from the token.
+import { account, randomToken, sha256hex, type AccountEnv } from './account';
+import { Rest, RestError, type SupabaseConfig } from './supabase';
 import { UserContext, addDays, todayInIsrael } from './tools';
 
 type Row = Record<string, any>;
 
-interface WatchSession {
+/** What a watch token maps to. Watches paired before accounts kept their own session. */
+interface WatchLink {
   userId: string;
-  accessToken: string;
-  refreshToken: string;
-  expiresAt: number; // ms
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number; // ms
 }
 
-export interface WatchEnv {
-  OAUTH_KV: KVNamespace;
-  SUPABASE_URL: string;
-  SUPABASE_ANON_KEY: string;
-}
+export type WatchEnv = AccountEnv;
 
 const PAIR_TTL = 600; // seconds a pairing code lives
 const enc = new TextEncoder();
@@ -34,12 +32,6 @@ function b64url(bytes: Uint8Array): string {
 function fromB64url(s: string): Uint8Array {
   const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
-}
-const randomToken = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
-
-async function sha256hex(s: string): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
-  return [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 async function keyFor(secret: string): Promise<CryptoKey> {
@@ -84,7 +76,14 @@ export async function pairStart(env: WatchEnv, origin: string): Promise<Response
   const devKey = await sha256hex(deviceCode);
   await env.OAUTH_KV.put(`wpair:${code.replace('-', '')}`, JSON.stringify({ dev: devKey }), { expirationTtl: PAIR_TTL });
   await env.OAUTH_KV.put(`wdev:${devKey}`, JSON.stringify({ status: 'pending' }), { expirationTtl: PAIR_TTL });
-  return json({ device_code: deviceCode, user_code: code, url: `${new URL(origin).host}/w`, interval: 5, expires_in: PAIR_TTL });
+  return json({
+    device_code: deviceCode,
+    user_code: code,
+    url: `${new URL(origin).host}/w`, // to type on the phone, if the link does not arrive
+    link: `${origin}/w?pair=${code}`, // the watch sends this to the phone
+    interval: 5,
+    expires_in: PAIR_TTL,
+  });
 }
 
 export async function pairPoll(env: WatchEnv, req: Request): Promise<Response> {
@@ -98,49 +97,36 @@ export async function pairPoll(env: WatchEnv, req: Request): Promise<Response> {
   return json({ token: entry.token, name: entry.name ?? null });
 }
 
-/** Called from the /w page once the user typed the watch's code and a valid connection code. */
-export async function pairLink(env: WatchEnv, typedCode: string, refreshToken: string): Promise<'ok' | 'bad_pair_code' | 'bad_connection_code'> {
+/** Called from the /w page, in a browser signed in as `userId`, with the code the watch shows. */
+export async function pairLink(env: WatchEnv, typedCode: string, userId: string, name: string | null): Promise<'ok' | 'bad_pair_code'> {
   const digits = typedCode.replace(/\D/g, '');
   if (digits.length !== 8) return 'bad_pair_code';
   const pair = await env.OAUTH_KV.get<Row>(`wpair:${digits}`, 'json');
   if (!pair) return 'bad_pair_code';
-  let s;
-  try {
-    s = await refreshSession(cfg(env), refreshToken);
-  } catch (e) {
-    if (e instanceof SupabaseAuthError && e.status < 500) return 'bad_connection_code';
-    throw e;
-  }
   const token = randomToken();
-  const session: WatchSession = { userId: s.user.id, accessToken: s.access_token, refreshToken: s.refresh_token, expiresAt: Date.now() + s.expires_in * 1000 };
-  await env.OAUTH_KV.put(`wtok:${await sha256hex(token)}`, await seal(token, session));
-  const me = await new Rest(cfg(env), s.access_token).select('users', { id: `eq.${s.user.id}`, select: 'full_name' }).catch(() => []);
-  await env.OAUTH_KV.put(`wdev:${pair.dev}`, JSON.stringify({ status: 'linked', token, name: me[0]?.full_name ?? null }), { expirationTtl: PAIR_TTL });
+  await env.OAUTH_KV.put(`wtok:${await sha256hex(token)}`, await seal(token, { userId } satisfies WatchLink));
+  await env.OAUTH_KV.put(`wdev:${pair.dev}`, JSON.stringify({ status: 'linked', token, name }), { expirationTtl: PAIR_TTL });
   await env.OAUTH_KV.delete(`wpair:${digits}`);
   return 'ok';
 }
 
 // ---------- summary ----------
 
-async function sessionFor(env: WatchEnv, token: string): Promise<WatchSession | null> {
+/** The access token a watch's requests use, or null when it must pair again. */
+async function sessionFor(env: WatchEnv, token: string): Promise<{ access: string; userId: string } | null> {
   const key = `wtok:${await sha256hex(token)}`;
   const sealed = await env.OAUTH_KV.get(key);
   if (!sealed) return null;
-  let session = await unseal<WatchSession>(token, sealed);
-  if (session.expiresAt - Date.now() < 5 * 60_000) {
-    try {
-      const s = await refreshSession(cfg(env), session.refreshToken);
-      session = { ...session, accessToken: s.access_token, refreshToken: s.refresh_token, expiresAt: Date.now() + s.expires_in * 1000 };
-      await env.OAUTH_KV.put(key, await seal(token, session));
-    } catch (e) {
-      if (e instanceof SupabaseAuthError && e.status < 500) {
-        await env.OAUTH_KV.delete(key); // the session ended on the site: the watch must pair again
-        return null;
-      }
-      throw e;
-    }
+  const link = await unseal<WatchLink>(token, sealed);
+  const acct = account(env, link.userId);
+  if (link.refreshToken && link.accessToken) {
+    // Paired before accounts: its session moves to the account (unless it has one already).
+    await acct.adopt({ userId: link.userId, access: link.accessToken, refresh: link.refreshToken, exp: link.expiresAt ?? 0 }, true);
+    await env.OAUTH_KV.put(key, await seal(token, { userId: link.userId } satisfies WatchLink));
   }
-  return session;
+  const t = await acct.token();
+  if (!t) await env.OAUTH_KV.delete(key); // signed out on the site, or disconnected: pair again
+  return t;
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -264,7 +250,7 @@ export async function summary(env: WatchEnv, req: Request): Promise<Response> {
   if (!session) return json({ error: 'unpaired' }, 401);
   try {
     const lite = new URL(req.url).searchParams.get('lite') === '1';
-    return json(await buildSummary(new Rest(cfg(env), session.accessToken), session.userId, lite));
+    return json(await buildSummary(new Rest(cfg(env), session.access), session.userId, lite));
   } catch (e) {
     if (e instanceof RestError) {
       console.error('watch summary:', e.status, e.message);
