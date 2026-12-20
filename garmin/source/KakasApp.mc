@@ -1,5 +1,5 @@
-// Kakas for Garmin: a glance with the next event of the day and what is open, and a page
-// with today's and tomorrow's schedule, open tasks, polls, forms and recent messages.
+// Kakas for Garmin: a glance with the event now or next and what is open, and a home screen
+// of three tiles (today, open items, messages), each opening its own scrolling screen.
 // The data comes from the Kakas server (the Cloudflare Worker), which reads kakas.org as
 // the user; the watch only keeps its own pairing token and the last summary.
 import Toybox.Application;

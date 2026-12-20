@@ -1,4 +1,4 @@
 <properties>
     <!-- The Kakas server (the Cloudflare Worker), without a trailing slash. Set before building. -->
-    <property id="ServerUrl" type="string">https://kakas-mcp.phototakeoutfix.workers.dev</property>
+    <property id="ServerUrl" type="string">https://kakas-mcp.doronm.workers.dev</property>
 </properties>

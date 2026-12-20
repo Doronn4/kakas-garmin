@@ -9,6 +9,10 @@ const CO2 = 'c0000000-0000-0000-0000-000000000002';
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
 const codes = new Map();
 let refreshCount = 0;
+let expiresIn = 3600; // POST /__config?expires_in=60 makes every use refresh first
+let failNext = 0; // POST /__config?fail=429 answers the next refresh with that status
+const used = new Set(); // refresh tokens are single use, as on the real site
+const revoked = new Set(); // access tokens signed out
 export const log = [];
 
 const tables = {
@@ -48,7 +52,7 @@ function session() {
   return {
     access_token: `at-${crypto.randomUUID()}`,
     refresh_token: `rt-${++refreshCount}`,
-    expires_in: 3600,
+    expires_in: expiresIn,
     user: { id: ME, email: 'test@example.org' },
   };
 }
@@ -76,14 +80,32 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.searchParams.get('grant_type') === 'refresh_token') {
       if (!/^rt-/.test(b.refresh_token)) return json(res, 400, { error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' });
+      if (failNext) {
+        const status = failNext;
+        failNext = 0;
+        return json(res, status, { error_code: 'over_request_rate_limit', msg: 'Request rate limit reached' });
+      }
+      if (used.has(b.refresh_token)) return json(res, 400, { error_code: 'refresh_token_already_used', msg: 'Invalid Refresh Token: Already Used' });
+      used.add(b.refresh_token);
       return json(res, 200, session());
     }
   }
   if (url.pathname === '/__log') return json(res, 200, log);
+  if (url.pathname === '/__config') {
+    if (url.searchParams.has('expires_in')) expiresIn = Number(url.searchParams.get('expires_in'));
+    failNext = Number(url.searchParams.get('fail') ?? 0);
+    return json(res, 200, { expiresIn });
+  }
+  if (url.pathname === '/auth/v1/logout') {
+    revoked.add((req.headers.authorization ?? '').slice(7));
+    res.writeHead(204);
+    return res.end();
+  }
   const m = url.pathname.match(/^\/rest\/v1\/(\w+)$/);
   if (m) {
     log.push({ table: m[1], query: url.search, company: req.headers['x-acting-company'] || null, auth: !!req.headers.authorization });
-    if (!req.headers.authorization?.startsWith('Bearer at-')) return json(res, 401, { message: 'JWT expired' });
+    const at = (req.headers.authorization ?? '').slice(7);
+    if (!at.startsWith('at-') || revoked.has(at)) return json(res, 401, { message: 'JWT expired' });
     return json(res, 200, tables[m[1]] ?? []);
   }
   json(res, 404, { message: 'not found' });

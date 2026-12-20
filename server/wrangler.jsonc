@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "durable_objects": { "bindings": [{ "name": "ACCOUNT", "class_name": "Account" }] },
+  "migrations": [{ "tag": "accounts", "new_sqlite_classes": ["Account"] }],
   "kv_namespaces": [
     // `npx wrangler kv namespace create OAUTH_KV`, then put the id it prints here.
     { "binding": "OAUTH_KV", "id": "29cf37585345450eb116b2fcffba208a" }

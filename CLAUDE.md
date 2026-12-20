@@ -9,7 +9,7 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
   (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
   and a scrolling screen for each tile.
 
-Live server: `https://kakas-mcp.phototakeoutfix.workers.dev` (also `ServerUrl` in
+Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 `garmin/resources/settings/properties.xml`; keep it there).
 
 ## Rules
@@ -34,14 +34,42 @@ npx wrangler tail --format pretty   # live logs
 ```
 
 The local end-to-end tests run against a mock Supabase: see "בדיקה מקומית" in `server/README.md`
-(`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`).
+(`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`). The
+mock's refresh tokens are single use, like the real ones, and `POST /__config?expires_in=60` makes
+every request refresh first. Pages also need a real browser check: the scripted tests send no
+`Origin` header.
 
-- `src/index.ts`: OAuth provider, consent screen, `/mcp`, and the routing to the watch endpoints.
+- `src/index.ts`: OAuth provider, the sign-in and consent routes, `/mcp`, and the routing to the
+  watch endpoints.
+- `src/account.ts`: the `Account` Durable Object, one per user (named by Supabase user id). It
+  holds the user's single kakas.org session, which Claude and all their watches share. Supabase
+  refresh tokens are single use, so only this object refreshes, one refresh at a time. Also the
+  `__Host-kk` cookie that remembers a signed-in browser (KV `web:<sha256>`).
+- `src/pages.ts`: the Hebrew pages, including the `kk` bookmarklet and the `/help` page
+  (iPhone Safari, Android Chrome, desktop).
 - `src/tools.ts`: the MCP tools. Their queries copy the site's own (`x-acting-company` header and the
   company/course filters).
 - `src/watch.ts`: pairing (`/watch/pair/start`, `/watch/pair/poll`, `/w`), `/watch/unpair`, and
-  `/watch/summary` (`?lite=1` for the 15-minute background fetch: today only, no lists).
+  `/watch/summary` (`?lite=1` for the 15-minute background fetch: today only, no lists). A watch
+  token maps to a user id; the session comes from that user's `Account`.
 - `src/supabase.ts`: a small Supabase Auth and REST client.
+
+### Sign-in
+
+kakas.org allows only Google sign-in on its own domain, and we can't add our redirect URL to its
+Supabase project. So a user brings their session over with the `kk` bookmarklet, run on kakas.org:
+it takes the Supabase session from `localStorage`, removes it there (a session must have one
+holder), and goes to `/link#t=<refresh token>`. The fragment never reaches the network as part
+of the URL; `/link`'s script posts it. The server refreshes it into its own session, stores it in
+the user's `Account`, sets the browser cookie, and redirects to the `__Host-kk-next` path: the
+Claude `/authorize` request or the watch's `/w?pair=…`. A remembered browser skips all of this.
+
+- POST forms check `Origin`. Pages use `Referrer-Policy: same-origin`: with `no-referrer`,
+  browsers post forms with `Origin: null`.
+- Grants and watches from before accounts carried their own session; they move it to the
+  `Account` on next use (`adopt(..., ifEmpty)`). Keep that path until old connections are gone.
+- `GOOGLE_SIGN_IN = "on"` adds a direct Google button, which only works once the site lists our
+  `/callback` URL.
 
 Summary keys the watch reads (keep them short, since watch memory is small):
 - `day`: `YYYY-MM-DD`.
@@ -100,8 +128,10 @@ monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
 - `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
   the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
   A new device needs its numbers added there.
-- `MainView.mc`: pairing, network calls (summary, pairing, unpairing), the home tiles, the `Ui`
-  module (colours, fonts, drawn icons, badges), and `HebMenu` (the refresh and disconnect menu).
+- `MainView.mc`: pairing (it sends the `/w?pair=` link to the phone with
+  `Communications.openWebPage`; a tap or START sends it again), network calls (summary, pairing,
+  unpairing), the home tiles, the `Ui` module (colours, fonts, drawn icons, badges), and
+  `HebMenu` (the refresh and disconnect menu).
 - `SectionView.mc`: one section as cards in a scrolling column (events with time chips, open items
   with count chips, messages that a tap opens in full).
 - `Rtl.mc`: Hebrew line wrapping (read the next section first).

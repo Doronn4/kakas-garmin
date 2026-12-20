@@ -173,6 +173,7 @@ class MainView extends WatchUi.View {
             _status = null;
             _timer = new Timer.Timer();
             _timer.start(method(:poll), 5000, true);
+            sendLink();
         } else {
             _status = errorText(code);
         }
@@ -211,6 +212,15 @@ class MainView extends WatchUi.View {
             startPairing(); // the code expired: show a new one
         }
         // 202: not linked yet. Anything else: try again on the next tick.
+    }
+
+    // Opens the pairing page on the phone, with the code filled in (through Garmin Connect,
+    // which shows a notification there). A browser already signed in pairs in one tap.
+    function sendLink() as Void {
+        var code = _pair != null ? _pair.get("user_code") : null;
+        if (code instanceof String) {
+            Communications.openWebPage(Store.server() + "/w", { "pair" => code }, null);
+        }
     }
 
     function unpair() as Void {
@@ -271,6 +281,10 @@ class MainView extends WatchUi.View {
     }
 
     function open(i as Number) as Void {
+        if (_pair != null) {
+            sendLink(); // on the pairing screen, a tap sends the link again
+            return;
+        }
         if (!ready() || i < 0 || i > 2) {
             return;
         }
@@ -280,7 +294,7 @@ class MainView extends WatchUi.View {
     }
 
     function openFocused() as Void {
-        open(_focus);
+        open(_pair != null ? 0 : _focus);
     }
 
     // The tile at `y`, or -1.
@@ -424,28 +438,31 @@ class MainView extends WatchUi.View {
         dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, k * 80 / 454, Ui.fl, Rtl.fit(dc, "חיבור לקקסיה", Ui.fl, k * 300 / 454), c);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, k * 140 / 454, Ui.fs, Rtl.fit(dc, "בטלפון, היכנסו אל", Ui.fs, k * 340 / 454), c);
-        // The address in two lines if it is too wide: break after its first dot.
+        dc.drawText(cx, k * 134 / 454, Ui.fs, Rtl.fit(dc, "נשלח קישור לטלפון.", Ui.fs, k * 340 / 454), c);
+        dc.drawText(cx, k * 170 / 454, Ui.fs, Rtl.fit(dc, "פותחים אותו ומאשרים.", Ui.fs, k * 380 / 454), c);
+        // The code on a dark card: the page shows it too, to check it is this watch.
+        var code = _pair.get("user_code") instanceof String ? _pair.get("user_code") as String : "";
+        var cw = dc.getTextWidthInPixels(code, Ui.fxl) + k * 40 / 454;
+        dc.setColor(Ui.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(cx - cw / 2, k * 205 / 454, cw, k * 66 / 454, k * 16 / 454);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, k * 238 / 454, Ui.fxl, code, c);
+        // If the link does not arrive: the address, to type in the phone's browser.
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, k * 302 / 454, Ui.fs, Rtl.fit(dc, "לא הגיע? בדפדפן בטלפון:", Ui.fs, k * 400 / 454), c);
         var url = _pair.get("url") instanceof String ? _pair.get("url") as String : "";
-        var y = k * 182 / 454;
+        var y = k * 336 / 454;
         if (dc.getTextWidthInPixels(url, Ui.fs) > k * 380 / 454 && url.find(".") != null) {
+            // Too wide: break after the first dot.
             var dot = url.find(".") as Number;
             dc.drawText(cx, y, Ui.fs, url.substring(0, dot + 1), c);
-            y += k * 38 / 454;
+            y += k * 32 / 454;
             dc.drawText(cx, y, Ui.fs, url.substring(dot + 1, url.length()), c);
         } else {
             dc.drawText(cx, y, Ui.fs, url, c);
         }
-        dc.drawText(cx, y + k * 46 / 454, Ui.fs, Rtl.fit(dc, "והקלידו את הקוד:", Ui.fs, k * 340 / 454), c);
-        // The code on a dark card, so it stands out.
-        var code = _pair.get("user_code") instanceof String ? _pair.get("user_code") as String : "";
-        var cw = dc.getTextWidthInPixels(code, Ui.fxl) + k * 40 / 454;
-        dc.setColor(Ui.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
-        dc.fillRoundedRectangle(cx - cw / 2, y + k * 80 / 454, cw, k * 66 / 454, k * 16 / 454);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y + k * 113 / 454, Ui.fxl, code, c);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y + k * 176 / 454, Ui.fs, Rtl.fit(dc, "+ קוד חיבור מהסימנייה", Ui.fs, k * 300 / 454), c);
+        dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, y + k * 40 / 454, Ui.fs, Rtl.fit(dc, "לחיצה: שליחה שוב", Ui.fs, k * 280 / 454), c);
     }
 }
 

@@ -1,146 +1,57 @@
-// Kakas MCP server: one Cloudflare Worker that is both the OAuth server Claude signs in
-// with and the MCP endpoint (/mcp). Claude acts as the user and sees only what they see.
+// Kakas MCP server: one Cloudflare Worker that is the OAuth server Claude signs in with, the
+// MCP endpoint (/mcp), and the Garmin watch's backend (/watch/*). Claude and the watch act as
+// the user and see only what they see on kakas.org.
 //
-// Two ways to sign in (SIGN_IN):
-// - "paste" (default): the user copies a connection code (their Supabase refresh token)
-//   from kakas.org with a bookmarklet and pastes it on the consent page. Needs no change
-//   on the site.
-// - "google": the consent page hands the user to the site's own Google sign-in (Supabase,
-//   PKCE). Needs this Worker's URL on the Supabase project's Redirect URLs list.
-import OAuthProvider, {
-  AuthorizationError,
-  CimdFetchError,
-  OAuthError,
-  authorizationErrorRedirect,
-  type ConsentDescription,
-  type OAuthHelpers,
-} from '@cloudflare/workers-oauth-provider';
+// Signing in: kakas.org allows only Google sign-in, on its own domain, so a person brings
+// their session over once per browser with a bookmark (`kk`) run on kakas.org (/help). The
+// server keeps one session per person (account.ts) for Claude and all their watches, and
+// remembers the browser, so connecting Claude or another watch from it is one tap.
+// With GOOGLE_SIGN_IN = "on", a Google button signs in directly instead; that needs this
+// Worker's address on the site's Supabase Redirect URLs list.
+import OAuthProvider, { AuthorizationError, CimdFetchError, OAuthError, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import {
+  account,
+  clearNext,
+  forgetBrowser,
+  held,
+  keepNext,
+  nextPath,
+  randomToken,
+  readCookie,
+  rememberBrowser,
+  signedIn,
+  type Account,
+} from './account';
+import { accountPage, consentPage, errorPage, helpPage, homePage, linkPage, page, signInPage, watchDone, watchPage } from './pages';
+import { Rest, SupabaseAuthError, exchangeCode, googleAuthorizeUrl, refreshSession, s256, type SupabaseConfig, type SupabaseSession } from './supabase';
 import { buildServer } from './tools';
 import { pairLink, pairPoll, pairStart, summary as watchSummary, unpair } from './watch';
-import {
-  Rest,
-  SupabaseAuthError,
-  exchangeCode,
-  googleAuthorizeUrl,
-  refreshSession,
-  s256,
-  type SupabaseConfig,
-  type SupabaseSession,
-} from './supabase';
+
+export { Account } from './account';
 
 export interface Env {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
+  ACCOUNT: DurableObjectNamespace<Account>;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
-  SIGN_IN?: 'paste' | 'google';
-  CONSENT_SECRET?: string; // optional Worker secret (32+ chars): remember consent per browser (google mode)
+  GOOGLE_SIGN_IN?: string; // "on" shows a Google sign-in button (see above)
 }
 
+/** A Claude grant's props. Grants from before accounts carried the session itself. */
 interface Props {
   userId: string;
   email?: string;
-  accessToken: string; // Supabase session, encrypted at rest by the provider
-  refreshToken: string;
+  accessToken?: string;
+  refreshToken?: string;
 }
 
 const SCOPES = ['kakas:read'];
-
 const cfg = (env: Env): SupabaseConfig => ({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY });
-const pasteMode = (env: Env) => env.SIGN_IN !== 'google';
+const GOOGLE_STATE = '__Host-kk-g';
 
-// Supabase access tokens live an hour; end ours a little earlier so Claude refreshes first.
-const ttlFor = (expiresIn: number) => Math.max(60, (expiresIn || 3600) - 300);
-
-const escape = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-function page(title: string, body: string, status = 200, headers = new Headers()): Response {
-  headers.set('Content-Type', 'text/html; charset=utf-8');
-  headers.set('Cache-Control', 'no-store');
-  headers.set('Content-Security-Policy', "frame-ancestors 'none'");
-  headers.set('X-Frame-Options', 'DENY');
-  return new Response(
-    `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(title)}</title><style>
-body{font:16px/1.5 system-ui,-apple-system,sans-serif;max-width:30rem;margin:2.5rem auto;padding:0 1.25rem;color:#1b1f27;background:#f7f9fb}
-h1{font-size:1.35rem;color:#173964}h2{font-size:1.05rem;color:#173964;margin-top:1.4rem}.card{background:#fff;border:1px solid #dde3ea;border-radius:14px;padding:1.25rem 1.5rem}
-ul,ol{padding-inline-start:1.3rem}button{font:inherit;padding:.65rem 1.2rem;border-radius:10px;border:1px solid #173964;cursor:pointer}
-.go{background:#173964;color:#fff}.no{background:#fff;color:#173964}.muted{color:#5b6573;font-size:.9rem}.warn{color:#9a3412}.err{color:#b91c1c;font-weight:600}
-textarea{width:100%;box-sizing:border-box;font:14px/1.4 ui-monospace,monospace;padding:.6rem;border:1px solid #c7d0db;border-radius:10px;direction:ltr}
-code{background:#eef2f6;padding:.1rem .3rem;border-radius:5px}
-</style></head><body><div class="card">${body}</div></body></html>`,
-    { status, headers }
-  );
-}
-
-/** The bookmarklet: shows the connection code, then makes this browser forget its session. */
-function bookmarklet(): string {
-  const js = `(async()=>{try{if(!/(^|\\.)kakas\\.org$/.test(location.hostname)){alert('יש להפעיל את הסימנייה בתוך האתר kakas.org');return}
-const k=Object.keys(localStorage).find(x=>/^sb-.+-auth-token$/.test(x));
-if(!k){alert('לא נמצאה התחברות. התחבר לקקסיה ונסה שוב.');return}
-const s=JSON.parse(localStorage.getItem(k));const t=(s.currentSession||s).refresh_token;
-try{await navigator.clipboard.writeText(t)}catch(e){}
-if(prompt('זה קוד החיבור ל-Claude (הוא גם הועתק, אם הדפדפן אפשר). העתק אותו ולחץ OK. אחרי זה הדפדפן הזה יתנתק מהאתר, ואפשר פשוט להתחבר מחדש.',t)!==null){localStorage.removeItem(k);location.reload()}}catch(e){alert('שגיאה: '+e.message)}})()`;
-  return 'javascript:' + js.replace(/\n/g, '');
-}
-
-function helpPage(origin: string): string {
-  return `<h1>איך משיגים קוד חיבור</h1>
-<p>עושים את זה פעם אחת, ב-Safari (לא באפליקציה של הקקסיה שעל מסך הבית).</p>
-<h2>1. שמירת הסימנייה (פעם אחת)</h2>
-<ol><li>בדף הזה: כפתור השיתוף ← <strong>הוסף סימנייה</strong> ← שמירה בשם <code>קוד לקלוד</code>.</li>
-<li>ללחוץ על <strong>העתקת הטקסט</strong> למטה.</li>
-<li>הסימניות ← <strong>עריכה</strong> ← לבחור את <code>קוד לקלוד</code> ← למחוק את הכתובת ולהדביק במקומה את הטקסט שהעתקת.</li></ol>
-<textarea id="bm" rows="4" readonly onclick="this.select()">${escape(bookmarklet())}</textarea>
-<p><button class="go" type="button" onclick="navigator.clipboard.writeText(document.getElementById('bm').value).then(()=>this.textContent='הועתק ✓')">העתקת הטקסט</button></p>
-<h2>2. קבלת הקוד</h2>
-<ol><li>לפתוח את <strong>kakas.org</strong> ב-Safari ולהתחבר.</li>
-<li>לפתוח את הסימניות וללחוץ על <code>קוד לקלוד</code>.</li>
-<li>להעתיק את הקוד שמופיע וללחוץ OK. הדפדפן יתנתק מהאתר, וזה בכוונה: ההתחברות הזו עוברת ל-Claude. אפשר להתחבר מחדש לאתר מיד, וזו תהיה התחברות נפרדת.</li></ol>
-<h2>3. חיבור</h2>
-<p>ב-Claude, בהוספת ה-connector, להדביק את הקוד בתיבה במסך האישור.</p>
-<p class="warn">הקוד שווה ערך להתחברות לחשבון שלך באתר. מדביקים אותו רק במסך האישור של השרת (${escape(new URL(origin).host)}), לא בצ'אט ולא לאף אחד אחר.</p>`;
-}
-
-function consentPage(d: ConsentDescription | null, handle: string, paste: boolean, origin: string, error?: string): string {
-  const who = !d
-    ? 'Claude'
-    : d.clientDomain
-      ? `<strong>${escape(d.clientName)}</strong> (${escape(d.clientDomain)})`
-      : `<strong>${escape(d.clientName)}</strong> <span class="muted">(שם שהאפליקציה מסרה בעצמה)</span>`;
-  const codeField = paste
-    ? `<p><label for="code"><strong>קוד חיבור מהקקסיה</strong></label></p>
-<textarea id="code" name="code" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="הדבק כאן את הקוד"></textarea>
-<p class="muted">אין לך קוד? <a href="${escape(origin)}/help" target="_blank">ככה משיגים אותו</a> (פותחים ב-Safari).</p>`
-    : '<p class="muted">אחרי האישור תתבקש להתחבר עם חשבון ה-Google שלך בקקסיה.</p>';
-  return `<h1>חיבור הקקסיה ל-Claude</h1>
-${error ? `<p class="err">${escape(error)}</p>` : ''}
-<p>${who} מבקש גישת <strong>קריאה בלבד</strong> לקקסיה בשמך:</p>
-<ul><li>לו"ז</li><li>משימות לוגיסטיקה</li><li>פניות</li><li>טפסים וסקרים</li><li>קישורים והודעות</li></ul>
-${d ? `<p class="muted">הגישה תישלח אל <strong>${escape(d.redirectHost)}</strong>.</p>` : ''}
-${d?.redirectIsLoopback ? '<p class="warn">הגישה נשלחת לאפליקציה על המחשב הזה. המשך רק אם התחלת את החיבור עכשיו.</p>' : ''}
-<form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
-${codeField}
-<p><button class="go" name="decision" value="approve">אישור וחיבור</button> <button class="no" name="decision" value="deny">ביטול</button></p></form>`;
-}
-
-function watchPairPage(origin: string, error?: string, done = false): string {
-  if (done) {
-    return `<h1>השעון חובר ✓</h1><p>תוך כמה שניות השעון יציג את הנתונים מהקקסיה.</p><p class="muted">כדי לנתק: בשעון, בתפריט של האפליקציה (לחיצה ארוכה על UP), "ניתוק".</p>`;
-  }
-  return `<h1>חיבור שעון Garmin לקקסיה</h1>
-${error ? `<p class="err">${escape(error)}</p>` : ''}
-<form method="post">
-<p><label for="pair"><strong>הקוד שמוצג בשעון</strong></label></p>
-<p><input id="pair" name="pair" inputmode="numeric" autocomplete="one-time-code" placeholder="1234-5678" style="font:inherit;font-size:1.4rem;width:100%;box-sizing:border-box;padding:.5rem;border:1px solid #c7d0db;border-radius:10px;direction:ltr;text-align:center"></p>
-<p><label for="code"><strong>קוד חיבור מהקקסיה</strong></label></p>
-<textarea id="code" name="code" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="הדבק כאן את הקוד מהסימנייה"></textarea>
-<p class="muted">אין לך קוד? <a href="${escape(origin)}/help" target="_blank">ככה משיגים אותו</a>. כל חיבור צריך קוד חדש: גם אם Claude כבר מחובר, מוציאים קוד חדש לשעון.</p>
-<p><button class="go">חיבור השעון</button></p></form>`;
-}
-
-/** The refresh token, whether the user pasted it alone or the whole stored session JSON. */
+/** The refresh token, whether pasted alone or as the whole stored session JSON. */
 export function parseConnectionCode(raw: string): string | null {
   const text = raw.trim().replace(/^["']|["']$/g, '');
   if (!text) return null;
@@ -155,48 +66,50 @@ export function parseConnectionCode(raw: string): string | null {
   return /^[A-Za-z0-9_\-.]{6,200}$/.test(text) ? text : null;
 }
 
-async function startGoogleSignIn(oauth: OAuthHelpers, env: Env, origin: string, request: any, headers?: Headers): Promise<Response> {
-  const verifier = crypto.randomUUID() + crypto.randomUUID();
-  const upstream = await oauth.beginUpstream(request, { data: { verifier }, headers });
-  // Supabase sends the user back to redirect_to with ?code= added; our state rides along in it.
-  const callback = `${origin}/callback?state=${encodeURIComponent(upstream.state)}`;
-  upstream.headers.set('Location', googleAuthorizeUrl(cfg(env), callback, await s256(verifier)));
-  return new Response(null, { status: 302, headers: upstream.headers });
+function redirect(location: string, headers = new Headers(), status = 303): Response {
+  headers.set('Location', location);
+  headers.set('Cache-Control', 'no-store');
+  return new Response(null, { status, headers });
 }
 
-async function finish(oauth: OAuthHelpers, request: any, session: SupabaseSession, headers: Headers): Promise<Response> {
-  const props: Props = {
-    userId: session.user.id,
-    email: session.user.email,
-    accessToken: session.access_token,
-    refreshToken: session.refresh_token,
-  };
-  const { redirectTo } = await oauth.completeAuthorization({
-    request,
-    userId: session.user.id,
-    metadata: { email: session.user.email },
-    scope: request.scope,
-    props,
-  });
-  headers.set('Location', redirectTo);
-  return new Response(null, { status: 302, headers });
+/** A form posted from another site is refused (the cookie is SameSite=Lax too). */
+const fromHere = (req: Request, url: URL) => {
+  const o = req.headers.get('Origin');
+  return !o || o === url.origin;
+};
+
+/** Signed in on the site: keep the session, remember this browser, and go on. */
+async function signInDone(req: Request, env: Env, session: SupabaseSession): Promise<Response> {
+  await account(env, session.user.id).adopt(held(session));
+  const headers = new Headers();
+  headers.append('Set-Cookie', await rememberBrowser(env, session.user.id));
+  headers.append('Set-Cookie', clearNext());
+  return redirect(nextPath(req), headers);
 }
 
 const authHandler: ExportedHandler<Env> = {
   async fetch(req, env) {
     const url = new URL(req.url);
     const oauth = env.OAUTH_PROVIDER;
-    const paste = pasteMode(env);
-    const remember = !paste && env.CONSENT_SECRET ? { secret: env.CONSENT_SECRET } : undefined;
+    const google = env.GOOGLE_SIGN_IN === 'on';
+    const here = url.pathname + url.search;
+    const switchTo = (path: string) => `/signin?next=${encodeURIComponent(path)}`;
+    /** The sign-in page, coming back to `back` afterwards. */
+    const signIn = (purpose: string, back: string, error?: string, status = 200) =>
+      page('התחברות לקקסיה', signInPage(purpose, { error, google }), status, new Headers({ 'Set-Cookie': keepNext(back) }));
+
     try {
+      // Browser forms only: the watch's /watch/* calls come through the phone, not a page.
+      if (req.method === 'POST' && !url.pathname.startsWith('/watch/') && !fromHere(req, url)) return page('שגיאה', errorPage('הבקשה הגיעה מאתר אחר.'), 403);
+
+      // ---------- Claude ----------
       if (url.pathname === '/authorize' && req.method === 'GET') {
         const request = await oauth.parseAuthRequest(req);
-        if (remember && (await oauth.isConsentRemembered(req, request, remember))) {
-          return startGoogleSignIn(oauth, env, url.origin, request);
-        }
+        const who = await signedIn(req, env);
+        if (!who) return signIn('כדי לחבר את Claude,', here);
         const details = await oauth.describeConsent(request);
         const consent = await oauth.beginConsent(request);
-        return page('חיבור הקקסיה ל-Claude', consentPage(details, consent.handle, paste, url.origin), 200, consent.headers);
+        return page('חיבור הקקסיה ל-Claude', consentPage(details, consent.handle, who, switchTo(here)), 200, consent.headers);
       }
 
       if (url.pathname === '/authorize' && req.method === 'POST') {
@@ -206,84 +119,136 @@ const authHandler: ExportedHandler<Env> = {
           const denied = await oauth.denyConsent(req, handle);
           return new Response(null, { status: 302, headers: denied.headers });
         }
-        if (!paste) {
-          const approved = await oauth.approveConsent(req, handle, { remember });
-          return startGoogleSignIn(oauth, env, url.origin, approved.request, approved.headers);
-        }
-        // Check the code before approving: until then the handle stays usable, so a wrong
-        // code shows the form again instead of ending the attempt.
-        const again = (msg: string) => page('חיבור הקקסיה ל-Claude', consentPage(null, handle, true, url.origin, msg), 400);
-        const code = parseConnectionCode(String(form.get('code') ?? ''));
-        if (!code) return again('לא הודבק קוד חיבור תקין.');
+        const who = await signedIn(req, env);
+        if (!who) return page('שגיאה', errorPage('ההתחברות בדפדפן הזה הסתיימה. מתחילים שוב מ-Claude.'), 400);
+        const approved = await oauth.approveConsent(req, handle);
+        const props: Props = { userId: who.userId };
+        const { redirectTo } = await oauth.completeAuthorization({
+          request: approved.request,
+          userId: who.userId,
+          metadata: { name: who.name },
+          scope: approved.request.scope,
+          props,
+        });
+        approved.headers.set('Location', redirectTo);
+        return new Response(null, { status: 302, headers: approved.headers });
+      }
+
+      // ---------- signing in ----------
+      if (url.pathname === '/signin') {
+        const next = url.searchParams.get('next') ?? '/';
+        return signIn('', next.startsWith('/') && !next.startsWith('//') ? next : '/');
+      }
+
+      if (url.pathname === '/link' && req.method === 'GET') {
+        return page('התחברות לקקסיה', linkPage(signInPage('', { google })));
+      }
+
+      if (url.pathname === '/link' && req.method === 'POST') {
+        const form = await req.formData();
+        const code = parseConnectionCode(String(form.get('t') ?? ''));
+        const again = (msg: string) => page('התחברות לקקסיה', signInPage('', { error: msg, google }), 400);
+        if (!code) return again('ההתחברות לא הגיעה. מפעילים את הסימנייה שוב בתוך kakas.org.');
         let session: SupabaseSession;
         try {
-          // Trade the pasted token for a fresh session: from now on only this server holds it.
+          // Trade the site's token for a fresh session: from now on only this server holds it.
           session = await refreshSession(cfg(env), code);
         } catch (e) {
           if (e instanceof SupabaseAuthError && e.status < 500) {
-            return again('הקוד לא תקף, או שכבר נעשה בו שימוש. צריך להוציא קוד חדש עם הסימנייה ולנסות שוב.');
+            return again('ההתחברות מהאתר כבר לא תקפה. מתחברים שוב ל-kakas.org ומפעילים את הסימנייה.');
           }
           throw e;
         }
-        const approved = await oauth.approveConsent(req, handle);
-        return finish(oauth, approved.request, session, approved.headers);
+        return signInDone(req, env, session);
       }
 
-      if (url.pathname === '/callback' && !paste) {
-        const { request, data, headers } = await oauth.finishUpstream<{ verifier: string }>(req);
+      if (url.pathname === '/signin/google' && google) {
+        const verifier = randomToken();
+        const state = randomToken(16);
+        await env.OAUTH_KV.put(`gsi:${state}`, verifier, { expirationTtl: 600 });
+        const headers = new Headers({ 'Set-Cookie': `${GOOGLE_STATE}=${state}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600` });
+        return redirect(googleAuthorizeUrl(cfg(env), `${url.origin}/callback?state=${state}`, await s256(verifier)), headers, 302);
+      }
+
+      if (url.pathname === '/callback' && google) {
+        const state = url.searchParams.get('state') ?? '';
         const code = url.searchParams.get('code');
-        if (!code) {
-          // Declined at Google, or Supabase refused (e.g. this callback is not on its allow list).
-          headers.set('Location', authorizationErrorRedirect(request, 'access_denied'));
-          return new Response(null, { status: 302, headers });
-        }
-        return finish(oauth, request, await exchangeCode(cfg(env), code, data.verifier), headers);
+        const verifier = state && readCookie(req, GOOGLE_STATE) === state ? await env.OAUTH_KV.get(`gsi:${state}`) : null;
+        if (!code || !verifier) return page('התחברות לקקסיה', signInPage('', { error: 'ההתחברות עם Google לא הושלמה. אפשר לנסות שוב, או להשתמש בסימנייה.', google }), 400);
+        await env.OAUTH_KV.delete(`gsi:${state}`);
+        return signInDone(req, env, await exchangeCode(cfg(env), code, verifier));
       }
 
+      if (url.pathname === '/help') return page('הסימנייה kk', helpPage(url.origin));
+
+      // ---------- the watch ----------
       if (url.pathname === '/watch/pair/start' && req.method === 'POST') return pairStart(env, url.origin);
       if (url.pathname === '/watch/pair/poll' && req.method === 'POST') return pairPoll(env, req);
       if (url.pathname === '/watch/summary' && req.method === 'GET') return watchSummary(env, req);
       if (url.pathname === '/watch/unpair' && req.method === 'POST') return unpair(env, req);
+
       if (url.pathname === '/w') {
-        if (req.method !== 'POST') return page('חיבור שעון', watchPairPage(url.origin));
-        const form = await req.formData();
-        const code = parseConnectionCode(String(form.get('code') ?? ''));
-        if (!code) return page('חיבור שעון', watchPairPage(url.origin, 'לא הודבק קוד חיבור תקין.'), 400);
-        const result = await pairLink(env, String(form.get('pair') ?? ''), code);
-        if (result === 'bad_pair_code') return page('חיבור שעון', watchPairPage(url.origin, 'הקוד מהשעון לא נמצא או שפג תוקפו. פותחים שוב את האפליקציה בשעון ומקבלים קוד חדש.'), 400);
-        if (result === 'bad_connection_code') return page('חיבור שעון', watchPairPage(url.origin, 'קוד החיבור לא תקף, או שכבר נעשה בו שימוש. מוציאים קוד חדש עם הסימנייה.'), 400);
-        return page('חיבור שעון', watchPairPage(url.origin, undefined, true));
+        const form = req.method === 'POST' ? await req.formData() : null;
+        const pair = String(form?.get('pair') ?? url.searchParams.get('pair') ?? '');
+        const back = `/w?pair=${encodeURIComponent(pair)}`;
+        const who = await signedIn(req, env);
+        if (!who) return signIn('כדי לחבר את השעון,', back);
+        const show = (error?: string, status = 200) => page('חיבור שעון', watchPage(who, pair, switchTo(back), error), status);
+        if (!form) return show();
+        const result = await pairLink(env, pair, who.userId, who.name);
+        if (result === 'bad_pair_code') return show('הקוד מהשעון לא נמצא, או שעברו יותר מ-10 דקות. פותחים שוב את האפליקציה בשעון ומקבלים קוד חדש.', 400);
+        return page('חיבור שעון', watchDone);
       }
 
-      if (url.pathname === '/help') return page('קוד חיבור לקקסיה', helpPage(url.origin));
-
+      // ---------- the account ----------
       if (url.pathname === '/') {
-        return page(
-          'Kakas MCP',
-          `<h1>Kakas MCP</h1><p>שרת MCP לקריאה בלבד של הקקסיה.</p><p class="muted">כתובת ה-connector: <code>${escape(url.origin)}/mcp</code></p>${paste ? `<p><a href="/help">איך משיגים קוד חיבור</a></p>` : ''}`
-        );
+        const who = await signedIn(req, env);
+        if (req.method === 'POST') {
+          const form = await req.formData();
+          const headers = new Headers({ 'Set-Cookie': await forgetBrowser(req, env) });
+          if (form.get('do') === 'all' && who) {
+            await account(env, who.userId).signOut();
+            return page('הקקסיה', `<p class="ok">השעונים ו-Claude נותקו.</p>${homePage(url.origin)}`, 200, headers);
+          }
+          return page('הקקסיה', `<p class="ok">הדפדפן הזה התנתק.</p>${homePage(url.origin)}`, 200, headers);
+        }
+        return page('הקקסיה', who ? accountPage(url.origin, who) : homePage(url.origin));
       }
+
       return new Response('Not found', { status: 404 });
     } catch (error) {
       if (error instanceof AuthorizationError && error.redirectTo) return Response.redirect(error.redirectTo, 302);
       if (error instanceof AuthorizationError || error instanceof CimdFetchError || error instanceof SupabaseAuthError) {
         const msg =
           error instanceof AuthorizationError
-            ? error.description
+            ? (error.description ?? 'הבקשה לא תקינה.')
             : error instanceof SupabaseAuthError
               ? `ההתחברות לקקסיה נכשלה: ${error.message}`
               : 'לא ניתן היה לאמת את האפליקציה.';
-        return page('שגיאה', `<h1>משהו השתבש</h1><p>${escape(msg ?? '')}</p><p class="muted">אפשר לנסות שוב מ-Claude.</p>`, 400);
+        return page('שגיאה', errorPage(msg), 400);
       }
       throw error;
     }
   },
 };
 
+const ended = () =>
+  new Response(JSON.stringify({ error: 'invalid_token', error_description: 'The Kakas session ended; connect again' }), {
+    status: 401,
+    headers: { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer error="invalid_token"' },
+  });
+
 const mcpHandler = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext & { props: Props }): Promise<Response> {
     const props = ctx.props;
-    const server = buildServer(new Rest(cfg(env), props.accessToken), props.userId);
+    // An older grant carries its own session until Claude next refreshes (see below).
+    let access = props.accessToken;
+    if (!access) {
+      const t = await account(env, props.userId).token();
+      if (!t) return ended();
+      access = t.access;
+    }
+    const server = buildServer(new Rest(cfg(env), access), props.userId);
     // Stateless: a new server per request, plain JSON responses, no sessions to keep.
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
@@ -293,37 +258,39 @@ const mcpHandler = {
 
 const makeProvider = (origin: string) =>
   new OAuthProvider<Env>({
-  apiRoute: '/mcp',
-  apiHandler: mcpHandler as any,
-  defaultHandler: authHandler,
-  authorizeEndpoint: '/authorize',
-  tokenEndpoint: '/oauth/token',
-  clientRegistrationEndpoint: '/oauth/register',
-  clientIdMetadataDocumentEnabled: true,
-  scopesSupported: [...SCOPES, 'offline_access'],
-  requiredScopes: SCOPES,
-  resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
-  refreshTokenTTL: undefined, // no fixed end; a grant unused for 60 days lapses
-  refreshTokenIdleTTL: 60 * 24 * 3600,
-  tokenExchangeCallback: async ({ grantType, props, env }: any) => {
-    const p = props as Props;
-    if (grantType === 'authorization_code') {
-      return { accessTokenTTL: ttlFor(3600) };
-    }
-    if (grantType !== 'refresh_token') return;
-    try {
-      const s = await refreshSession(cfg(env as Env), p.refreshToken);
-      const next: Props = { ...p, accessToken: s.access_token, refreshToken: s.refresh_token };
-      return { accessTokenProps: next, newProps: next, accessTokenTTL: ttlFor(s.expires_in) };
-    } catch (e) {
-      if (e instanceof SupabaseAuthError && e.status >= 400 && e.status < 500) {
-        // Signed out on the site, or the refresh token is gone: Claude must sign in again.
-        throw new OAuthError('invalid_grant', { description: 'Kakas session ended; sign in again' });
+    apiRoute: '/mcp',
+    apiHandler: mcpHandler as any,
+    defaultHandler: authHandler,
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/oauth/token',
+    clientRegistrationEndpoint: '/oauth/register',
+    clientIdMetadataDocumentEnabled: true,
+    scopesSupported: [...SCOPES, 'offline_access'],
+    requiredScopes: SCOPES,
+    resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
+    refreshTokenTTL: undefined, // no fixed end; a grant unused for 60 days lapses
+    refreshTokenIdleTTL: 60 * 24 * 3600,
+    tokenExchangeCallback: async ({ grantType, props, env }: any) => {
+      if (grantType === 'authorization_code') return { accessTokenTTL: 3600 };
+      if (grantType !== 'refresh_token') return;
+      const p = props as Props;
+      const acct = account(env as Env, p.userId);
+      let ok: boolean;
+      try {
+        // An older grant's session moves to the account (unless it has one already).
+        if (p.refreshToken && p.accessToken) {
+          await acct.adopt({ userId: p.userId, email: p.email, access: p.accessToken, refresh: p.refreshToken, exp: 0 }, true);
+        }
+        ok = (await acct.token()) !== null;
+      } catch {
+        throw new OAuthError('temporarily_unavailable', { description: 'Kakas is unavailable', statusCode: 503 });
       }
-      throw new OAuthError('temporarily_unavailable', { description: 'Kakas is unavailable', statusCode: 503 });
-    }
-  },
-} as any);
+      // Signed out on the site, or everything was disconnected: Claude must connect again.
+      if (!ok) throw new OAuthError('invalid_grant', { description: 'Kakas session ended; connect again' });
+      const next: Props = { userId: p.userId, email: p.email };
+      return { accessTokenProps: next, newProps: next, accessTokenTTL: 3600 };
+    },
+  } as any);
 
 // The resource URL must be absolute, so build the provider for the origin the Worker is
 // reached on (workers.dev or a custom domain), once per origin.

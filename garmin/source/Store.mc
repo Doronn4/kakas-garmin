@@ -125,7 +125,7 @@ module Store {
                 return e[0] + " " + e[2];
             }
         }
-        return "אין עוד אירועים היום";
+        return "אין עוד אירועים";
     }
 
     function countsLine(sum) as String {
