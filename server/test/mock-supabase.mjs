@@ -10,6 +10,7 @@ const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).f
 const codes = new Map();
 let refreshCount = 0;
 let expiresIn = 3600; // POST /__config?expires_in=60 makes every use refresh first
+let failNext = 0; // POST /__config?fail=429 answers the next refresh with that status
 const used = new Set(); // refresh tokens are single use, as on the real site
 const revoked = new Set(); // access tokens signed out
 export const log = [];
@@ -79,6 +80,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.searchParams.get('grant_type') === 'refresh_token') {
       if (!/^rt-/.test(b.refresh_token)) return json(res, 400, { error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' });
+      if (failNext) {
+        const status = failNext;
+        failNext = 0;
+        return json(res, status, { error_code: 'over_request_rate_limit', msg: 'Request rate limit reached' });
+      }
       if (used.has(b.refresh_token)) return json(res, 400, { error_code: 'refresh_token_already_used', msg: 'Invalid Refresh Token: Already Used' });
       used.add(b.refresh_token);
       return json(res, 200, session());
@@ -86,7 +92,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/__log') return json(res, 200, log);
   if (url.pathname === '/__config') {
-    expiresIn = Number(url.searchParams.get('expires_in') ?? 3600);
+    if (url.searchParams.has('expires_in')) expiresIn = Number(url.searchParams.get('expires_in'));
+    failNext = Number(url.searchParams.get('fail') ?? 0);
     return json(res, 200, { expiresIn });
   }
   if (url.pathname === '/auth/v1/logout') {

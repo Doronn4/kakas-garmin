@@ -21,7 +21,9 @@ const get = async (url, init = {}) => {
   keepCookies(res);
   return res;
 };
-await fetch(`${MOCK}/__config?expires_in=3600`);
+// Sessions from the mock "expire" within 5 minutes, so every use refreshes first: this
+// exercises the single-use refresh tokens on every call below.
+await fetch(`${MOCK}/__config?expires_in=60`);
 
 // Discovery, as a client starts from a 401.
 const unauth = await fetch(`${BASE}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
@@ -142,13 +144,23 @@ for (const [name, args] of Object.entries(calls)) {
   console.log(`\n== ${name}\n${r.result.content[0].text.slice(0, 600)}`);
 }
 
-// From now on every use refreshes the site session first (it "expires" within 5 minutes):
-// parallel calls share one refresh, and a reused refresh token would fail.
-await fetch(`${MOCK}/__config?expires_in=60`);
+// Every use refreshes the site session first: parallel calls must share one refresh, since a
+// reused refresh token fails.
 const many = await Promise.all([1, 2, 3, 4].map(() => rpc(tokens.access_token, 'tools/call', { name: 'get_my_profile', arguments: {} })));
 assert.ok(many.every((r) => !r.result.isError), JSON.stringify(many.map((r) => r.result.content[0].text)));
 for (let i = 0; i < 3; i++) assert.ok(!(await rpc(tokens.access_token, 'tools/call', { name: 'get_schedule', arguments: {} })).result.isError);
 console.log('\nsite session refreshed under load, never reused');
+
+// A rate limit on refreshing is an outage, not a sign-out: the next call works again.
+await fetch(`${MOCK}/__config?fail=429`);
+const limited = await fetch(`${BASE}/mcp`, {
+  method: 'POST',
+  headers: { authorization: `Bearer ${tokens.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 98, method: 'tools/call', params: { name: 'get_my_profile', arguments: {} } }),
+});
+assert.notEqual(limited.status, 200, 'the call fails while refreshing is rate limited');
+assert.ok(!(await rpc(tokens.access_token, 'tools/call', { name: 'get_my_profile', arguments: {} })).result.isError, 'still signed in after a 429');
+console.log('a 429 keeps the session');
 
 // Refresh: a new access token for Claude.
 const refresh = () => fetch(asm.token_endpoint, {

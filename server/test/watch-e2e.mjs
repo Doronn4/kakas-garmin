@@ -20,6 +20,8 @@ const browse = async (path, init = {}) => {
 };
 const form = (path, fields, headers = {}) => browse(path, { method: 'POST', body: new URLSearchParams(fields), headers });
 
+// The phone may relay the watch's calls with an Origin header: they are not browser forms.
+assert.equal((await post('/watch/pair/start', {}, { origin: 'https://connect.garmin.com' })).status, 200);
 const start = await (await post('/watch/pair/start', {})).json();
 console.log('pair start:', { user_code: start.user_code, url: start.url, link: start.link });
 assert.match(start.user_code, /^\d{4}-\d{4}$/);

@@ -50,6 +50,11 @@ export class Account extends DurableObject<AccountEnv> {
   async adopt(s: Held, ifEmpty = false): Promise<{ name: string | null }> {
     const old = await this.ctx.storage.get<Stored>('s');
     if (old && (ifEmpty || old.refresh === s.refresh)) return { name: old.name };
+    if (ifEmpty && (await this.ctx.storage.get('out'))) {
+      // Everything was disconnected: an older connection must not bring the account back.
+      await logout(cfg(this.env), s.access);
+      return { name: null };
+    }
     let name = old?.name ?? null;
     if (s.exp > Date.now()) {
       const rows = await new Rest(cfg(this.env), s.access).select('users', { id: `eq.${s.userId}`, select: 'full_name' }).catch(() => []);
@@ -80,6 +85,7 @@ export class Account extends DurableObject<AccountEnv> {
   async signOut(): Promise<void> {
     const s = await this.ctx.storage.get<Stored>('s');
     await this.ctx.storage.deleteAll();
+    await this.ctx.storage.put('out', Date.now()); // see adopt()
     if (s) await logout(cfg(this.env), s.access);
   }
 
@@ -94,7 +100,9 @@ export class Account extends DurableObject<AccountEnv> {
     } catch (e) {
       // Errors do not keep their class across a Durable Object call, so callers get null
       // for "signed out on the site" and a plain error for "try again later".
-      if (e instanceof SupabaseAuthError && e.status >= 400 && e.status < 500) {
+      // Only a refused token ends the session: a rate limit (429) or an outage must not
+      // disconnect Claude and every watch at once.
+      if (e instanceof SupabaseAuthError && (e.status === 400 || e.status === 401 || e.status === 403)) {
         const now = await this.ctx.storage.get<Stored>('s');
         if (now && now.refresh !== s.refresh) return now;
         await this.ctx.storage.deleteAll();

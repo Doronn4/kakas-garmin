@@ -99,7 +99,8 @@ const authHandler: ExportedHandler<Env> = {
       page('התחברות לקקסיה', signInPage(purpose, { error, google }), status, new Headers({ 'Set-Cookie': keepNext(back) }));
 
     try {
-      if (req.method === 'POST' && !fromHere(req, url)) return page('שגיאה', errorPage('הבקשה הגיעה מאתר אחר.'), 403);
+      // Browser forms only: the watch's /watch/* calls come through the phone, not a page.
+      if (req.method === 'POST' && !url.pathname.startsWith('/watch/') && !fromHere(req, url)) return page('שגיאה', errorPage('הבקשה הגיעה מאתר אחר.'), 403);
 
       // ---------- Claude ----------
       if (url.pathname === '/authorize' && req.method === 'GET') {
