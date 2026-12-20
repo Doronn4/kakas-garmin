@@ -7,7 +7,8 @@ import Toybox.System;
 import Toybox.WatchUi;
 
 class SectionView extends WatchUi.View {
-    private const TIME_W = 84;   // the chip column at the right of a card
+    private const TIME_W = 96;   // the chip column at the right of a card, for a time
+    private const COUNT_W = 58;  // and for a count
 
     private var _sec as Number;
     private var _column = 300;   // card width, centred on the round screen (454 px)
@@ -131,7 +132,10 @@ class SectionView extends WatchUi.View {
             var mid = y + h / 2;
             if (r[6] != null) {
                 // The chip: a time or a count, on a rounded pill at the card's right.
-                var cw = TIME_W - 14;
+                var cw = dc.getTextWidthInPixels(r[6] as String, Ui.fs) + 20;
+                if (cw > TIME_W - 8) {
+                    cw = TIME_W - 8;
+                }
                 dc.setColor(r[7] as Number, Graphics.COLOR_TRANSPARENT);
                 dc.fillRoundedRectangle(right - cw, mid - 17, cw, 34, 17);
                 dc.setColor(r[8] as Number, Graphics.COLOR_TRANSPARENT);
@@ -247,10 +251,11 @@ class SectionView extends WatchUi.View {
             if (e.size() > 3 && e[3] instanceof String && (e[3] as String).length() > 0) {
                 more += (more.length() > 0 ? " · " : "") + e[3];
             }
+            // Under the title, across the whole card (only the title's first line has a chip).
             if (more.length() > 0) {
-                var sub = Rtl.wrap(dc, more, Ui.fs, wide);
+                var sub = Rtl.wrap(dc, more, Ui.fs, _column - 2 * _pad);
                 for (var j = 0; j < sub.size(); j++) {
-                    _rows.add([sub[j], Ui.fs, isNow ? Ui.NOW : Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_RIGHT, 34, TIME_W, null, 0, 0]);
+                    _rows.add([sub[j], Ui.fs, isNow ? Ui.NOW : Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_RIGHT, 34, 0, null, 0, 0]);
                 }
             }
             space(10);
@@ -277,9 +282,9 @@ class SectionView extends WatchUi.View {
             any = true;
             var first = _rows.size();
             space(10);
-            var head = Rtl.wrap(dc, kd[0] as String, Ui.fs, wide - TIME_W);
+            var head = Rtl.wrap(dc, kd[0] as String, Ui.fs, wide - COUNT_W);
             for (var j = 0; j < head.size(); j++) {
-                _rows.add([head[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, 40, TIME_W,
+                _rows.add([head[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, 40, COUNT_W,
                     j == 0 ? n.toString() : null, Ui.ACCENT, Graphics.COLOR_BLACK]);
             }
             if (kd[2] != null) {
