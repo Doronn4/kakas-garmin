@@ -1,5 +1,5 @@
 // The page: pairing when the watch has no token yet, else the summary as one scrolling
-// column: today's schedule, what is open, tomorrow, and recent messages.
+// column: today's schedule, what is open, and recent messages.
 import Toybox.Attention;
 import Toybox.Background;
 import Toybox.Communications;
@@ -388,19 +388,10 @@ class MainView extends WatchUi.View {
             return;
         }
         var stale = !Store.today().equals(sum.get("day"));
-        var ev = Store.list(sum, "ev");
-        var ev2 = sum.get("ev2") instanceof Array ? Store.list(sum, "ev2") : null;
-        // Once today's events are over, tomorrow comes first and today is left out.
-        var evening = !stale && ev2 != null && ev.size() > 0 && ended(ev) == ev.size();
 
         gap();
-        if (evening) {
-            add(dc, "מחר", _l, ACCENT, right);
-            events(dc, ev2, false);
-        } else {
-            add(dc, stale ? "לו\"ז (לא עדכני)" : "היום", _l, ACCENT, right);
-            events(dc, ev, !stale);
-        }
+        add(dc, stale ? "לו\"ז (לא עדכני)" : "היום", _l, ACCENT, right);
+        events(dc, Store.list(sum, "ev"), !stale);
 
         gap();
         add(dc, "לטיפול", _l, ACCENT, right);
@@ -436,12 +427,6 @@ class MainView extends WatchUi.View {
         }
         if (!any) {
             add(dc, "אין משהו פתוח", _s, Graphics.COLOR_LT_GRAY, right);
-        }
-
-        if (ev2 != null && !evening) {
-            gap();
-            add(dc, "מחר", _l, ACCENT, right);
-            events(dc, ev2, false);
         }
 
         var msgs = Store.list(sum, "msg");
