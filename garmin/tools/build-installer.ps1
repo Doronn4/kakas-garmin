@@ -11,6 +11,7 @@ Makes garmin\dist\kakas-installer-<version>.zip, with:
   kakas-venu2.prg            Venu 2
   kakas-vivoactive5.prg      vivoactive 5
   kakas-vivoactive6.prg      vivoactive 6
+  kakas-<id>.prg             and the others in the build loop below (the ids in manifest.xml)
   README.txt                 the steps, in Hebrew
 
   -Sdk <folder>   the Connect IQ SDK (default: the newest one the SDK Manager installed)
@@ -47,7 +48,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $build = Join-Path $out 'build'
 Push-Location $garmin
 try {
-    foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6') {
+    foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m') {
         Write-Host "Building $device ($version)..."
         $prg = Join-Path $build "kakas-$device.prg"
         $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -w 2>&1 | Out-String

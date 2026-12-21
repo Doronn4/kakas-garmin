@@ -5,8 +5,8 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
 
 - `server/`: a Cloudflare Worker (TypeScript). It is an MCP connector for Claude (OAuth, `/mcp`) and
   the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user; it never writes.
-- `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 965, the Venu 2,
-  and the vívoactive 5 and 6. It has a glance
+- `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 265, 265S and 965,
+  the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
   (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
   and a scrolling screen for each tile.
 
@@ -106,7 +106,7 @@ the whole summary fails (it returned 502 once: `team` exists only on `team_sched
 
 - Java 17+, e.g. Eclipse Temurin JRE.
 - The Connect IQ SDK Manager (sign in with a Garmin account). Through it, install SDK 9.3.1 or newer
-  and the devices `fr965`, `venu2`, `vivoactive5` and `vivoactive6`.
+  and every device in `manifest.xml`.
 - VS Code with the Monkey C extension is optional.
 - A developer key, once and outside the repo:
 
@@ -122,7 +122,7 @@ cd garmin
 monkeyc -f monkey.jungle -d fr965 -o bin/kakas.prg -y <key.der> -w
 monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
 monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der> -w
-monkeyc -f monkey.jungle -d vivoactive6 -o bin/kakas-vivoactive6.prg -y <key.der> -w
+# and the same for each other id in manifest.xml
 ```
 
 - Builds must pass the default type check with no warnings.
@@ -220,21 +220,25 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
 - **Watchdog:** the Venu 2 is slower, and building a screen can trip the watchdog ("Code Executed
   Too Long"). Keep per-character work small, and use `Rtl.split(..., max)` to stop once enough
   lines are wrapped.
-- **Screen sizes:** lay things out for 454 px and scale by `screen / 454` (the Venu 2 is 416 px, the vívoactive 5 and 6 are 390 px).
+- **Screen sizes:** lay things out for 454 px and scale by `screen / 454` (416 px: the Venu 2
+  and FR 265; 390 px: the vívoactive 5 and 6, FR 70, 165, 170; 360 px: the Venu 2S and FR 265S).
+  The Venu Sq 2 is a 320x360 rectangle: check `screenShape` wherever the round edge is kept
+  clear (the home tiles, the section's card width, the glance's right edge).
   Fonts don't scale: size anything that holds text from the text (`Ui.badge` grows to fit).
   Keep text inside the round edge; the usable width at a given height is
   `2 * sqrt(r^2 - dy^2)`.
 - **Launcher icons:** the 965 wants 65x65 (`resources/`), the Venu 2 70x70
-  (`resources-venu2/`), the vívoactive 5 56x56 and the vívoactive 6 54x54
-  (`resources-vivoactive5/`, `resources-vivoactive6/`). The size is `launcherIcon` in the
+  (`resources-venu2/`), the vívoactive 5 56x56 (`resources-vivoactive5/`). The others share
+  `resources-icon<size>/` (40, 54, 60, 61), each listed in `monkey.jungle`. The size is `launcherIcon` in the
   device's `compiler.json`.
 - **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`.
 
 ### Adding a device
 
-1. Add it to `manifest.xml`, plus a `resources-<id>/` folder if its icon size differs.
+1. Add it to `manifest.xml`, and its icon: a `resources-icon<size>/` line in `monkey.jungle`
+   (make the folder if no device has that size yet).
 2. Add its glance position in `Glance.right()`. Two devices with the same screen size are told
-   apart by the glance's width (the vívoactive 5 and 6).
+   apart by the glance's width (the vívoactive 5 and 6; the FR 165 and the FR 70/170).
 3. Build with no warnings, then check the glance, home screen, sections and pairing in the
    simulator.
 4. Add it to the installer: its name pattern and file in `$Models` in `tools/install.ps1`, and its

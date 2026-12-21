@@ -28,8 +28,11 @@ class SectionView extends WatchUi.View {
     function initialize(sec as Number) {
         View.initialize();
         _sec = sec;
-        var sw = System.getDeviceSettings().screenWidth;
-        _column = sw * 300 / 454;
+        var ds = System.getDeviceSettings();
+        var sw = ds.screenWidth;
+        // A rectangle (the Venu Sq 2) is as wide at the top as in the middle: the cards can
+        // take all of it but the margins and the scroll arc.
+        _column = ds.screenShape == System.SCREEN_SHAPE_RECTANGLE ? sw * 17 / 20 : sw * 300 / 454;
         _pad = sw * 14 / 454;
     }
 
@@ -90,7 +93,8 @@ class SectionView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         var size = dc.getHeight();
         _top = size * 56 / 454;
-        _bottom = size - _top;
+        _bottom = System.getDeviceSettings().screenShape == System.SCREEN_SHAPE_RECTANGLE
+            ? size - size * 16 / 454 : size - _top;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         if (_rows == null || _ver != Ui.version) {

@@ -405,16 +405,18 @@ class MainView extends WatchUi.View {
             ["הודעות", msg, Graphics.COLOR_LT_GRAY, msgs.size(), 2]
         ];
 
-        // Three tiles, each as wide as the round screen allows at its far edge.
+        // Three tiles, each as wide as the round screen allows at its far edge. A rectangle
+        // (the Venu Sq 2) has no edge to keep clear of.
         var th = k * 80 / 454;
         var gap = k * 9 / 454;
         var top = k * 116 / 454;
         var rad = cx;
+        var round = System.getDeviceSettings().screenShape != System.SCREEN_SHAPE_RECTANGLE;
         for (var i = 0; i < 3; i++) {
             var t = tiles[i] as Array;
             var y0 = top + i * (th + gap);
             var y1 = y0 + th;
-            var d = (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
+            var d = !round ? 0 : (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
             var half = Math.sqrt(rad * rad - d * d).toNumber() - k * 14 / 454;
             if (half > k * 178 / 454) {
                 half = k * 178 / 454;
