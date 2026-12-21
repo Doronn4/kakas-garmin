@@ -119,6 +119,23 @@ export class Rest {
     }
     return (await res.json()) as T[];
   }
+
+  /** POST /rest/v1/rpc/<fn>: a database function, as the site calls it (read-only ones only). */
+  async rpc<T = Record<string, any>>(fn: string, args: Record<string, unknown>): Promise<T[]> {
+    const headers: Record<string, string> = {
+      apikey: this.cfg.anonKey,
+      Authorization: `Bearer ${this.accessToken}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    };
+    if (this.actingCompany) headers['x-acting-company'] = this.actingCompany;
+    const res = await fetch(`${this.cfg.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args) });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as any;
+      throw new RestError(body.message || `Function ${fn} failed (${res.status})`, res.status);
+    }
+    return (await res.json()) as T[];
+  }
 }
 
 /** A value for a PostgREST `in.(...)` list. */

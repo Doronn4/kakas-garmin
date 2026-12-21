@@ -1,1 +1,3 @@
 project.manifest = manifest.xml
+# mode/server: the default (server) build. direct.jungle swaps in mode/direct instead.
+base.sourcePath = source;mode/server

@@ -74,12 +74,21 @@ Claude `/authorize` request or the watch's `/w?pair=…`. A remembered browser s
 Summary keys the watch reads (keep them short, since watch memory is small):
 - `day`: `YYYY-MM-DD`.
 - `upd`: `HH:MM`, Israel time.
-- `ev`: today's events, `[start, end, title, location]`.
+- `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, category]`.
+  `ev2` and the location are in the full summary only.
 - `inq`: the unread inquiries count.
 - `lt` / `ltl`: logistics tasks, a count and a list.
 - `pl` / `pll`: polls, a count and a list.
 - `fm` / `fml`: forms, a count and a list.
 - `msg`: messages, `[title, body]`.
+- `dt` / `dtl` / `dti`: task deadlines (`task_deadline`) not marked done, from a week ago on: a
+  count, a list `[DD.MM, title]`, and the tasks' ids in the same order.
+- `mb` / `mbl`: feedback forms (`mashov`) I have not finished, a count and a list (full summary
+  only). "Finished" is the site's own `my_mashov_progress` function. Never fetch `mashov.items`:
+  it is large and nested, and the watch could not parse it (error -400).
+
+The deadlines and feedback are newer than the rest: if their queries fail, they are left out of the
+summary instead of failing it.
 
 Text is cleaned for the watch in `oneLine()`/`plain()`: HTML stripped, entities decoded, and links
 shown as "(קישור)".
@@ -115,12 +124,29 @@ monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
   `.prg` path and device id for the Venu 2.
 - In the simulator, Ctrl+M shows memory use. The glance limit is 64 KB, and it currently uses about
   11 KB.
-- `System.println` output did not show in monkeydo's output here. To debug, draw on the screen instead.
+- `System.println` from the app did not show in monkeydo's output, but the background service's does
+  (redirect monkeydo's stdout to a file). Otherwise, draw on the screen.
 - Install on a watch: connect it by USB and copy the `.prg` to `Internal Storage\GARMIN\Apps`. The
   watch shows up over MTP, not as a drive letter. It installs once unplugged.
 
+### Two builds: server (default) and direct
+
+- **Server** (`monkey.jungle`, the default, for everyone): data from the Kakas server, paired with a
+  code. `mode/server/Mode.mc` sets `Mode.DIRECT = false`.
+- **Direct** (`-f "monkey.jungle;direct.jungle"`): the watch reads Supabase itself, with a login
+  compiled in, and no server. For developers and testing. `node tools/direct.mjs --config <json
+  with supabase_url, anon_key> --token-file <refresh token>` writes `mode/direct/Mode.mc`, which
+  holds a login: it is gitignored, never commit it. The refresh token must be a session of its
+  own (Supabase refresh tokens are single use). `Direct.mc` builds the same summary as
+  `watch.ts`, so the screens do not know which build they are in; keep the two in step.
+- `tools/direct.mjs --test-access <access token> --test-uid <id>`: a simulator test build with a
+  short-lived access token and no refresh token, so no real login is used up. Its background
+  fetch is the full one, so `System.println` in `Direct.finish()` shows every count in
+  monkeydo's output (the background's prints do show there).
+
 ### Code map (`garmin/source`)
 
+- `Direct.mc` (background scope): the direct build's data source (login, requests, summary).
 - `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
   every 15 minutes.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the

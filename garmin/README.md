@@ -53,3 +53,18 @@
 | `resources/settings/properties.xml` | כתובת השרת (`ServerUrl`) |
 | `tools/preview.py` | תצוגה מקדימה של המסכים בלי ה-SDK: `python tools/preview.py tools/sample-summary.json .` |
 
+| `source/Direct.mc` | הבנייה הישירה: קריאה מהקקסיה ישירות מהשעון, בלי השרת |
+| `mode/server/Mode.mc`, `direct.jungle`, `tools/direct.mjs` | בחירת הבנייה: שרת (ברירת המחדל) או ישירה |
+
+## בנייה ישירה (למפתחים)
+
+ברירת המחדל, ומה שמתאים לכולם, היא החיבור דרך השרת (צימוד עם קוד). יש גם בנייה **ישירה**: השעון קורא מהקקסיה בעצמו, בלי שרת, עם התחברות שנבנית לתוך האפליקציה. מתאימה למפתח שבונה לעצמו:
+
+```sh
+node tools/direct.mjs --config <json עם supabase_url ו-anon_key> --token-file <קובץ עם refresh token>
+monkeyc -f "monkey.jungle;direct.jungle" -d venu2 -o bin/kakas-direct.prg -y <key.der> -w
+```
+
+- ה-refresh token חייב להיות התחברות נפרדת משלו (לא של הדפדפן ולא של אפליקציה אחרת): ב-Supabase כל טוקן חידוש טוב לשימוש אחד, ושני מקומות שמשתמשים באותה התחברות מנתקים זה את זה.
+- הקובץ שנוצר, `mode/direct/Mode.mc`, הוא התחברות לחשבון. הוא ב-`.gitignore`, ואסור להעלות אותו.
+- המסכים זהים בשתי הבניות: `Direct.mc` בונה בדיוק את אותו סיכום שהשרת שולח.

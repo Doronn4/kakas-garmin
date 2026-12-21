@@ -21,8 +21,16 @@ module Store {
     }
 
     function configured() as Boolean {
+        if (Mode.DIRECT) {
+            return Mode.URL.length() > 8;
+        }
         var s = server();
         return s.length() > 8 && s.find("REPLACE-ME") == null;
+    }
+
+    // Has a way to get data: the direct build always (its login is built in), else a pairing.
+    function linked() as Boolean {
+        return Mode.DIRECT || token() != null;
     }
 
     function token() as String? {
@@ -61,7 +69,7 @@ module Store {
     }
 
     function schedule() as Void {
-        if (token() != null) {
+        if (linked()) {
             Background.registerForTemporalEvent(new Time.Duration(REFRESH_SECONDS));
         }
     }
@@ -107,7 +115,7 @@ module Store {
 
     // The glance's two lines: the event now or next, and what is open.
     function nextLine(sum) as String {
-        if (token() == null) {
+        if (!linked()) {
             return "פתחו כדי לחבר את הקקסיה";
         }
         if (sum == null) {
@@ -133,7 +141,7 @@ module Store {
     }
 
     function countsLine(sum) as String {
-        if (sum == null || token() == null) {
+        if (sum == null || !linked()) {
             return "";
         }
         if (old(sum)) {
@@ -157,6 +165,12 @@ module Store {
         }
         if (num(sum, "lt") > 0) {
             parts.add("משימות " + num(sum, "lt"));
+        }
+        if (num(sum, "dt") > 0) {
+            parts.add("הגשות " + num(sum, "dt"));
+        }
+        if (num(sum, "mb") > 0) {
+            parts.add("משובים " + num(sum, "mb"));
         }
         if (num(sum, "pl") > 0) {
             parts.add("סקרים " + num(sum, "pl"));

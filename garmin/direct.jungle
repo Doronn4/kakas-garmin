@@ -1,0 +1,3 @@
+# The direct build: build with  -f "monkey.jungle;direct.jungle"  after  node tools/direct.mjs.
+# mode/direct/Mode.mc holds a login (a Supabase refresh token): it is generated and never committed.
+base.sourcePath = source;mode/direct

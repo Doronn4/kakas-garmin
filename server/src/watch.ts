@@ -199,6 +199,22 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
         }),
   ]);
 
+  // Task deadlines (from the past week on) and active feedback forms. Newer than the rest of the
+  // summary: if either fails, it is left out rather than failing the summary.
+  const [deadlines, mashovs] = await Promise.all([
+    r.select('task_deadline', { company_id: `eq.${companyId}`, due_date: `gte.${addDays(today, -7)}`, select: 'id,title,due_date,team', order: 'due_date.asc', limit: '50' }).catch(() => [] as Row[]),
+    lite ? Promise.resolve([] as Row[]) : r.select('mashov', { company_id: `eq.${companyId}`, is_active: 'eq.true', select: 'id,title', order: 'created_at.desc', limit: '20' }).catch(() => [] as Row[]),
+  ]);
+  const myDeadlines = deadlines.filter((d) => !d.team || !me.team || d.team === me.team);
+  const [statuses, progress] = await Promise.all([
+    myDeadlines.length ? r.select('task_status', { user_id: `eq.${userId}`, task_id: inList(myDeadlines.map((d) => d.id)), select: 'task_id,status' }).catch(() => [] as Row[]) : [],
+    mashovs.length ? r.rpc('my_mashov_progress', { p_mashov_ids: mashovs.map((m) => m.id) }).catch(() => null) : [],
+  ]);
+  const doneTasks = new Set(statuses.filter((s) => s.status === 'done').map((s) => s.task_id));
+  const openDeadlines = myDeadlines.filter((d) => !doneTasks.has(d.id));
+  const finished = new Set((progress ?? []).filter((p) => p.complete).map((p) => p.mashov_id));
+  const openMashov = progress === null ? null : mashovs.filter((m) => !finished.has(m.id));
+
   const [reads, votes, answers] = await Promise.all([
     inquiries.length ? r.select('inquiry_read', { user_id: `eq.${userId}`, inquiry_id: inList(inquiries.map((i) => i.id)), select: 'inquiry_id,last_read_at' }) : [],
     polls.length ? r.select('poll_vote', { voter_id: `eq.${userId}`, poll_id: inList(polls.map((p) => p.id)), select: 'poll_id' }) : [],
@@ -217,7 +233,7 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
   const ev = (date: string) =>
     eventsFor(date, company, team, array, personal)
       .slice(0, lite ? 12 : 30)
-      .map((e: Row) => [hhmm(e.time_start), hhmm(e.time_end), oneLine(e.title, 48), lite ? '' : oneLine(e.location, 32)]);
+      .map((e: Row) => [hhmm(e.time_start), hhmm(e.time_end), oneLine(e.title, 48), lite ? '' : oneLine(e.location, 32), oneLine(e.category, 18)]);
   const tasks = pending
     .map((a) => a.logistics_task as Row)
     .sort((a, b) => String(a.task_date ?? a.due_date ?? '9999').localeCompare(String(b.task_date ?? b.due_date ?? '9999')));
@@ -231,6 +247,10 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
     lt: tasks.length,
     pl: polls.filter((p) => !voted.has(p.id)).length,
     ltl: tasks.slice(0, lite ? 3 : 8).map((t) => [t.task_date ? t.task_date.slice(8, 10) + '.' + t.task_date.slice(5, 7) : '', hhmm(t.time_start), oneLine(t.title, 48)]),
+    // Task deadlines not marked done: a count, [DD.MM, title] to show, and their ids.
+    dt: openDeadlines.length,
+    dtl: openDeadlines.slice(0, lite ? 3 : 8).map((d) => [String(d.due_date).slice(8, 10) + '.' + String(d.due_date).slice(5, 7), oneLine(d.title, 48)]),
+    dti: openDeadlines.slice(0, lite ? 3 : 8).map((d) => d.id),
   };
   if (!lite) {
     out.ev2 = ev(addDays(today, 1));
@@ -238,6 +258,10 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
     out.pll = polls.filter((p) => !voted.has(p.id)).slice(0, 5).map((p) => oneLine(p.title, 60));
     out.fml = openForms.slice(0, 5).map((f) => oneLine(f.title, 60));
     out.msg = messages.map((m) => [oneLine(m.title, 60), oneLine(m.content, 160)]);
+    if (openMashov) {
+      out.mb = openMashov.length;
+      out.mbl = openMashov.slice(0, 5).map((m) => oneLine(m.title, 60));
+    }
   }
   return out;
 }

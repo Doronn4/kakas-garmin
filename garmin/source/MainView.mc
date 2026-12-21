@@ -76,6 +76,7 @@ class MainView extends WatchUi.View {
     private var _last = 0;       // when the summary was last asked for (seconds)
     private var _focus = 0;      // the tile picked with the buttons
     private var _tiles = [];     // [top, bottom] of each tile, for taps
+    private var _direct = null;  // the direct build's fetch (Direct.mc) while it runs
 
     function initialize() {
         View.initialize();
@@ -85,7 +86,7 @@ class MainView extends WatchUi.View {
     function onShow() as Void {
         if (!Store.configured()) {
             _status = "צריך להגדיר כתובת שרת (ServerUrl) לפני הבנייה";
-        } else if (Store.token() == null) {
+        } else if (!Store.linked()) {
             if (_pair == null) {
                 startPairing();
             }
@@ -108,7 +109,7 @@ class MainView extends WatchUi.View {
         if (!Store.configured() || _busy) {
             return;
         }
-        if (t == null) {
+        if (!Store.linked()) {
             startPairing();
             return;
         }
@@ -118,6 +119,11 @@ class MainView extends WatchUi.View {
             _status = "טוען…";
         }
         WatchUi.requestUpdate();
+        if (Mode.DIRECT) {
+            _direct = new Direct(false, method(:onDirect));
+            (_direct as Direct).start();
+            return;
+        }
         Communications.makeWebRequest(
             Store.server() + "/watch/summary",
             null,
@@ -142,6 +148,15 @@ class MainView extends WatchUi.View {
         } else {
             _status = errorText(code);
         }
+        Ui.version++;
+        WatchUi.requestUpdate();
+    }
+
+    // The direct build's fetch is done: Direct saved the summary itself.
+    function onDirect(err as String?) as Void {
+        _busy = false;
+        _direct = null;
+        _status = err;
         Ui.version++;
         WatchUi.requestUpdate();
     }
@@ -373,7 +388,7 @@ class MainView extends WatchUi.View {
             }
         }
         var next = Store.nextLine(sum);
-        var open = Store.num(sum, "inq") + Store.num(sum, "lt") + Store.num(sum, "pl") + Store.num(sum, "fm");
+        var open = Store.num(sum, "inq") + Store.num(sum, "lt") + Store.num(sum, "dt") + Store.num(sum, "mb") + Store.num(sum, "pl") + Store.num(sum, "fm");
         var msgs = Store.list(sum, "msg");
         var msg = "אין הודעות";
         if (msgs.size() > 0) {
@@ -522,7 +537,8 @@ module HebMenu {
     // Refresh and disconnect, from the home screen (depth 0) or a section (depth 1).
     function settings(view as MainView, depth as Number) as Void {
         WatchUi.pushView(
-            make("קקסיה", [[:refresh, "רענון", null], [:unpair, "ניתוק השעון", Ui.WARN]]),
+            // The direct build has no pairing to undo: its login is built in.
+            make("קקסיה", Mode.DIRECT ? [[:refresh, "רענון", null]] : [[:refresh, "רענון", null], [:unpair, "ניתוק השעון", Ui.WARN]]),
             new KakasMenuDelegate(view, depth), WatchUi.SLIDE_UP);
     }
 }

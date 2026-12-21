@@ -56,7 +56,16 @@ class KakasService extends System.ServiceDelegate {
         ServiceDelegate.initialize();
     }
 
+    private var _direct = null;
+
     function onTemporalEvent() as Void {
+        if (Mode.DIRECT) {
+            // The direct build reads kakas.org itself (Direct.mc), today only.
+            // Simulator test builds fetch everything here, so the full fetch shows in the log.
+            _direct = new Direct(Mode.TEST_ACCESS.length() == 0, method(:onDirect));
+            (_direct as Direct).start();
+            return;
+        }
         var t = Store.token();
         if (t == null || !Store.configured()) {
             Background.exit(null);
@@ -72,6 +81,10 @@ class KakasService extends System.ServiceDelegate {
             },
             method(:onSummary)
         );
+    }
+
+    function onDirect(err as String?) as Void {
+        Background.exit(err == null ? 200 : 0);
     }
 
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
