@@ -131,13 +131,25 @@ monkeyc -f monkey.jungle -d vivoactive6 -o bin/kakas-vivoactive6.prg -y <key.der
   (redirect monkeydo's stdout to a file). Otherwise, draw on the screen.
 - Install on a watch: connect it by USB and copy the `.prg` to `Internal Storage\GARMIN\Apps`. The
   watch shows up over MTP, not as a drive letter. It installs once unplugged.
-- Installer for people without the SDK: `garmin/tools/build-installer.ps1` builds both watches into
+- Installer for people without the SDK: `garmin/tools/build-installer.ps1` builds every watch into
   `garmin/dist/kakas-installer-<version>.zip` (git ignores `dist/`): `install.cmd` + `install.ps1`,
-  `kakas-<device>.prg` for each watch, and `README.txt` (Hebrew, from `tools/README-installer.txt`).
+  `signin.cmd`, `server.txt` (`ServerUrl` from properties.xml), `kakas-<device>.prg` for each
+  watch, and `README.txt` (Hebrew, from `tools/README-installer.txt`).
   `install.ps1` waits for the watch over MTP (or a `GARMIN\Apps` drive), picks the `.prg` by the name
   Windows shows ("Forerunner 965", "Venu 2", "vívoactive 5"; the accent is dropped before matching), and copies it as `kakas.prg`. A new device needs its
   entry in `$Models` there and a build in `build-installer.ps1`. Keep both scripts ASCII-only:
   Windows PowerShell 5.1 misreads other characters in a file without a byte-order mark.
+- The installer signs the watch in too, before it waits for the watch. It does the watch's part of
+  pairing (`/watch/pair/start`, opens the `/w?pair=` link in the PC's browser, polls
+  `/watch/pair/poll`), then writes the token into the app's settings file,
+  `GARMIN\Apps\SETTINGS\KAKAS.SET` (named after `kakas.prg`), as the hidden property `PairToken`.
+  `Store.token()` falls back to it, and `Store.takeInstalled()` moves it to Storage and clears it
+  when the app opens (the background may not write settings). `Settings-Bytes` in `install.ps1`
+  writes the `.SET` format; it matches the simulator's own file byte for byte. `-NoSignIn` skips
+  it, `-SignInOnly` (`signin.cmd`) writes only the settings file, `-NoBrowser` prints the link.
+  Unverified on a real watch: that it reads a `.SET` copied over USB. The simulator does
+  (`%TEMP%\com.garmin.connectiq\GARMIN\APPS\SETTINGS`); it needs "Use Device HTTPS Requirements"
+  off to reach a local `http` server.
 
 ### Two builds: server (default) and direct
 

@@ -4,7 +4,9 @@ Builds the Kakas installer zip to send to people: the app for each watch plus in
   powershell -ExecutionPolicy Bypass -File garmin\tools\build-installer.ps1
 
 Makes garmin\dist\kakas-installer-<version>.zip, with:
-  install.cmd, install.ps1   double-click install.cmd with the watch connected by cable
+  install.cmd, install.ps1   double-click install.cmd: signs in, then installs over the cable
+  signin.cmd                 signs in again a watch that already has the app
+  server.txt                 the Kakas server (ServerUrl in resources\settings\properties.xml)
   kakas-fr965.prg            Forerunner 965
   kakas-venu2.prg            Venu 2
   kakas-vivoactive5.prg      vivoactive 5
@@ -58,7 +60,12 @@ try {
     Remove-Item -LiteralPath $build -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1'), (Join-Path $PSScriptRoot 'install.cmd') -Destination $stage
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1'), (Join-Path $PSScriptRoot 'install.cmd'), (Join-Path $PSScriptRoot 'signin.cmd') -Destination $stage
+# The server the installer signs in with: the same one the app is built with.
+$server = (([xml](Get-Content -LiteralPath (Join-Path $garmin 'resources\settings\properties.xml') -Raw)).properties.property |
+    Where-Object { $_.id -eq 'ServerUrl' }).'#text'
+if (-not $server -or $server -notmatch '^https://') { throw "ServerUrl in properties.xml is not an https address: $server" }
+[System.IO.File]::WriteAllText((Join-Path $stage 'server.txt'), $server.Trim(), (New-Object System.Text.ASCIIEncoding))
 # UTF-8 with a byte-order mark, so Notepad shows the Hebrew.
 $readme = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README-installer.txt') -Raw -Encoding UTF8
 [System.IO.File]::WriteAllText((Join-Path $stage 'README.txt'), $readme.Replace('{version}', $version), (New-Object System.Text.UTF8Encoding $true))

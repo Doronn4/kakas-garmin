@@ -1,4 +1,8 @@
 <properties>
     <!-- The Kakas server (the Cloudflare Worker), without a trailing slash. Set before building. -->
     <property id="ServerUrl" type="string">https://kakas-mcp.doronm.workers.dev</property>
+    <!-- A watch token the cable installer writes into the app's settings file (KAKAS.SET), so
+         the watch starts signed in. The app moves it to Storage when it opens and clears it
+         (Store.takeInstalled). No settings.xml entry: it is not shown anywhere. -->
+    <property id="PairToken" type="string"></property>
 </properties>

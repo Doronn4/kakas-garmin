@@ -35,7 +35,24 @@ module Store {
 
     function token() as String? {
         var t = Application.Storage.getValue("token");
-        return t instanceof String ? t : null;
+        if (t instanceof String) { return t; }
+        // One from the cable installer that the app has not opened to take yet (the glance and
+        // the background run before it does).
+        var p = Application.Properties.getValue("PairToken");
+        return p instanceof String && p.length() > 0 ? p : null;
+    }
+
+    // The cable installer signs a watch in by writing a token into the app's settings file.
+    // Opening the app moves it to Storage, replacing any older pairing, and clears the
+    // setting so the token is not left where the USB cable can read it. Not from the
+    // background: it may not write settings.
+    function takeInstalled() as Void {
+        var p = Application.Properties.getValue("PairToken");
+        if (p instanceof String && p.length() > 0) {
+            Application.Storage.setValue("token", p);
+            Application.Storage.deleteValue("sum"); // it may be another account's
+            Application.Properties.setValue("PairToken", "");
+        }
     }
 
     function setToken(t as String?) as Void {

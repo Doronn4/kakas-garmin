@@ -25,6 +25,7 @@ class KakasApp extends Application.AppBase {
 
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
     function getInitialView() as [Views] or [Views, InputDelegates] {
+        Store.takeInstalled();
         Store.schedule();
         var view = new MainView();
         return [view, new MainDelegate(view)];
