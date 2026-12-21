@@ -79,15 +79,20 @@ Claude `/authorize` request or the watch's `/w?pair=…`. A remembered browser s
 Summary keys the watch reads (keep them short, since watch memory is small):
 - `day`: `YYYY-MM-DD`.
 - `upd`: `HH:MM`, Israel time.
-- `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, category]`.
-  `ev2` and the location are in the full summary only.
+- `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, kind]`. `ev2` and the
+  location are in the full summary only. With `next=1`, the lite `ev` is the next 12 events, without
+  the ones already over: the watch keeps those in `evs` (`Store.keepPast`). Watches up to 1.0.1 don't
+  send it, and get the day's first 12.
+- The kind is one letter from the site's category (`kind()` in `watch.ts`, and in `Direct.mc`):
+  `a` academy, `t` team, `c` company, `b` breaks, `m` meals and prayers, `l` ל"ע, `r` routine,
+  `''` general. The watch colours events by it, and "skip breaks" skips `b` and `m`.
 - `inq`: the unread inquiries count.
 - `lt` / `ltl`: logistics tasks, a count and a list.
 - `pl` / `pll`: polls, a count and a list.
 - `fm` / `fml`: forms, a count and a list.
 - `msg`: messages, `[title, body]`.
-- `dt` / `dtl` / `dti`: task deadlines (`task_deadline`) not marked done, from a week ago on: a
-  count, a list `[DD.MM, title]`, and the tasks' ids in the same order.
+- `dt` / `dtl`: task deadlines (`task_deadline`) not marked done, from a week ago on: a count and
+  a list `[DD.MM, title]`.
 - `mb` / `mbl`: feedback forms (`mashov`) I have not finished, a count and a list (full summary
   only). "Finished" is the site's own `my_mashov_progress` function. Never fetch `mashov.items`:
   it is large and nested, and the watch could not parse it (error -400).
@@ -182,8 +187,16 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 
 ### Code map (`garmin/source`)
 
-- `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
-  every 15 minutes.
+- `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary,
+  then runs `Alerts`.
+- `Alerts.mc` (background scope: the glance has no memory for the day's events): alerts before
+  events and the morning brief, as `Background.requestApplicationWake` (the watch buzzes and offers to open the app). It also sets the
+  next background run: just before the next alert, else in 15 minutes, never sooner than 5 minutes
+  after the last run (the system throws otherwise). With alerts and the brief both off, it is the
+  plain 15-minute `Duration` as before. It reads the day's events from `evs`, not
+  the full summary, and its text has no Hebrew, since the wake prompt is built-in UI. The settings
+  (`sAlert`, `sSkip`, `sBrief` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
+- `Timeline.mc`: the day as coloured blocks on an hour scale, from the menu's "ציר זמן".
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   glance's texts (`nextLine`, `countsLine`, `counts`, `isOver`, `old`).
 - `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
@@ -238,6 +251,8 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
   - Memory: the glance and the background have 32 KB and 64 KB. Neither loads the full summary:
     the background saves its lite one as `lite`, both saves write the glance's small copy `gl`,
     and `Store.summary()` merges `lite` into `sum` for the app.
+    `evs` is the whole day's events, for the app and `Alerts`; `gl` has only the
+    next 12, trimmed: the 745's glance has about 4 KB left for data.
   - No touchscreen: START opens a cut message (`SectionView.press()`).
   - The 245 and 55 have only 64 KB for the whole app: the code and fonts alone take 54 KB, so
     they are not supported yet. The Forerunner 45 runs no apps.

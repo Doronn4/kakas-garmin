@@ -64,14 +64,16 @@ module Store {
         }
     }
 
-    // The summary is kept in three parts, because the glance and the background have only
+    // The summary is kept in parts, because the glance and the background have only
     // 32 KB on the older watches (Forerunner 245 Music, 745, 945) and a full summary does not
     // fit there: "sum" is the app's last full summary, "lite" the background's since then
-    // (today only, no lists), and "gl" the little the glance shows.
+    // (today only, no lists), and "gl" the little the glance shows. "evs" is the whole day's
+    // events, since the lite summary has only those still to come.
     function forget() as Void {
         Application.Storage.deleteValue("sum");
         Application.Storage.deleteValue("lite");
         Application.Storage.deleteValue("gl");
+        Application.Storage.deleteValue("evs");
     }
 
     // The app's view: the full summary, updated by the background's lite one of the same day.
@@ -82,8 +84,22 @@ module Store {
         if (!(l instanceof Dictionary)) {
             return s instanceof Dictionary ? s : null;
         }
+        var a = Application.Storage.getValue("evs");
+        if (a instanceof Dictionary && sameDay(a, l)) {
+            l.put("ev", list(a, "ev"));
+        }
         if (!(s instanceof Dictionary) || !sameDay(s, l)) {
             return l;
+        }
+        // The locations are only in the full one.
+        var full = list(s, "ev");
+        var ev = list(l, "ev");
+        for (var i = 0; i < ev.size(); i++) {
+            var e = ev[i] as Array;
+            var j = find(full, e);
+            if (j >= 0 && e.size() > 3 && (full[j] as Array).size() > 3) {
+                e[3] = (full[j] as Array)[3];
+            }
         }
         var keys = l.keys();
         for (var i = 0; i < keys.size(); i++) {
@@ -105,8 +121,19 @@ module Store {
 
     // A summary from the server. Neither save loads the full one: the background could not.
     function save(d as Dictionary, lite as Boolean) as Void {
+        var ev = list(d, "ev");
+        var all = [] as Array;
+        for (var i = 0; i < ev.size(); i++) {
+            var e = ev[i] as Array;
+            all.add([e[0], e[1], e[2], "", e.size() > 4 ? e[4] : ""]);
+        }
+        var a = Application.Storage.getValue("evs");
+        if (lite && a instanceof Dictionary && sameDay(a, d)) {
+            all = keepPast(list(a, "ev"), all);
+        }
+        Application.Storage.setValue("evs", { "day" => d.get("day"), "ev" => all } as Dictionary<String, Application.PropertyValueType>);
         var prev = Application.Storage.getValue("gl");
-        Application.Storage.setValue("gl", glanceOf(d, prev instanceof Dictionary ? prev : null));
+        Application.Storage.setValue("gl", glanceOf(d, prev instanceof Dictionary ? prev : null, all));
         if (lite) {
             Application.Storage.setValue("lite", d);
         } else {
@@ -115,9 +142,11 @@ module Store {
         }
     }
 
-    // The glance's keys, and today's events as [start, end, title]. A lite summary lacks some
+    // The glance's keys, and the next 12 events as [start, end, title], with the kind only for a
+    // break or a meal. The glance has about 4 KB for all of it on the older watches, and
+    // shows one line, so a title is cut to 32 characters. A lite summary lacks some
     // counts (feedback, "mb"): those stay as the last full one had them that day.
-    function glanceOf(d as Dictionary, prev as Dictionary?) as Dictionary {
+    function glanceOf(d as Dictionary, prev as Dictionary?, all as Array) as Dictionary {
         var g = {} as Dictionary<String, Object>;
         var keys = ["day", "upd", "inq", "lt", "dt", "mb", "pl", "fm"];
         var same = prev != null && sameDay(prev, d);
@@ -130,11 +159,17 @@ module Store {
                 g.put(keys[i], v as Object);
             }
         }
-        var ev = list(d, "ev");
-        var out = [];
-        for (var i = 0; i < ev.size(); i++) {
-            var e = ev[i] as Array;
-            out.add([e[0], e[1], e[2]]);
+        var now = nowMinutes();
+        var out = [] as Array;
+        for (var i = 0; i < all.size() && out.size() < 12; i++) {
+            var e = all[i] as Array;
+            if (!isOver(e, now)) {
+                var title = e[2] as String;
+                if (title.length() > 32) {
+                    title = title.substring(0, 32) as String;
+                }
+                out.add(filler(e) ? [e[0], e[1], title, "", e[4]] : [e[0], e[1], title]);
+            }
         }
         g.put("ev", out);
         return g;
@@ -145,10 +180,79 @@ module Store {
         return day != null && day.equals(b.get("day"));
     }
 
+    // The lite list is the events still to come: the ones already over stay from `old`, in their
+    // place by start time (both lists are sorted by it).
+    function keepPast(old as Array, fresh as Array) as Array {
+        var now = nowMinutes();
+        var out = [] as Array;
+        var j = 0;
+        for (var i = 0; i <= fresh.size(); i++) {
+            var f = i < fresh.size() ? fresh[i] as Array : null;
+            while (j < old.size() && (f == null || minutes((old[j] as Array)[0]) <= minutes(f[0]))) {
+                var o = old[j] as Array;
+                if (isOver(o, now) && find(fresh, o) < 0) {
+                    out.add(o);
+                }
+                j++;
+            }
+            if (f != null) {
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    // The index in `list` of an event with the same start and title as `e`, or -1.
+    function find(list as Array, e as Array) as Number {
+        for (var i = 0; i < list.size(); i++) {
+            var x = list[i] as Array;
+            if ((e[0] as String).equals(x[0]) && (e[2] as String).equals(x[2])) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // From the glance, which has no memory for the day's events: only makes sure that a
+    // background run is set. The background and the app set the exact times (Alerts.scheduleNext).
     function schedule() as Void {
-        if (linked()) {
+        if (linked() && Background.getTemporalEventRegisteredTime() == null) {
             Background.registerForTemporalEvent(new Time.Duration(REFRESH_SECONDS));
         }
+    }
+
+    // ---------- settings, kept on the watch (the settings menu) ----------
+
+    // Minutes before an event to alert, 0 for no alerts. 5 unless set.
+    function alertLead() as Number {
+        var v = Application.Storage.getValue("sAlert");
+        return v instanceof Number ? v : 5;
+    }
+
+    // Leave breaks, meals and prayers out of "next" and the alerts. On unless set.
+    function skipOn() as Boolean {
+        return Application.Storage.getValue("sSkip") != false;
+    }
+
+    // A wake-up with the day's first event, a while before it. On unless set.
+    function briefOn() as Boolean {
+        return Application.Storage.getValue("sBrief") != false;
+    }
+
+    // A break, a meal or prayers (the kind, ev[4], is from the server).
+    function filler(e as Array) as Boolean {
+        return e.size() > 4 && ("b".equals(e[4]) || "m".equals(e[4]));
+    }
+
+    // The day's first event that counts (breaks and meals skipped when that is on), or null.
+    function firstReal(ev as Array, skip as Boolean) as Array? {
+        for (var i = 0; i < ev.size(); i++) {
+            var e = ev[i] as Array;
+            if (minutes(e[0]) >= 0 && !(skip && filler(e))) {
+                return e;
+            }
+        }
+        return null;
     }
 
     function today() as String {
@@ -203,18 +307,26 @@ module Store {
         }
         var now = nowMinutes();
         var ev = list(sum, "ev");
+        // A break or a meal now gives way to the next real event, when skipping them is on.
+        var skip = skipOn();
+        var filling = null;
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             var start = minutes(e[0]);
             var end = minutes(e[1]);
+            var f = skip && filler(e);
             if (start >= 0 && start <= now && now < end) {
-                return "עכשיו: " + e[2];
-            }
-            if (start > now) {
+                if (!f) {
+                    return "עכשיו: " + e[2];
+                }
+                if (filling == null) {
+                    filling = e;
+                }
+            } else if (start > now && !f) {
                 return e[0] + " " + e[2];
             }
         }
-        return "אין עוד אירועים";
+        return filling != null ? "עכשיו: " + (filling as Array)[2] : "אין עוד אירועים";
     }
 
     function countsLine(sum) as String {

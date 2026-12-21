@@ -1,6 +1,7 @@
 // The app's first screen: pairing while the watch has no token, else the home screen:
 // three tiles (today, what is open, messages), each opening its own screen (SectionView).
 // This view also does the talking to the server: the summary, pairing and unpairing.
+import Toybox.Application;
 import Toybox.Attention;
 import Toybox.Background;
 import Toybox.Communications;
@@ -23,6 +24,19 @@ module Ui {
     var fl = null;
     var fxl = null;
     var version = 0;     // bumped on every new summary, so the screens rebuild
+
+    // An event's colour by its kind (ev[4], from the server's kind()).
+    function kindColor(e as Array) as Number {
+        var k = e.size() > 4 ? e[4] : null;
+        if ("a".equals(k)) { return 0x3B82F6; }   // academy
+        if ("t".equals(k)) { return 0x22C55E; }   // team
+        if ("c".equals(k)) { return 0xF97316; }   // company
+        if ("b".equals(k)) { return 0x71717A; }   // breaks
+        if ("m".equals(k)) { return 0x9CA3AF; }   // meals and prayers
+        if ("l".equals(k)) { return 0xA855F7; }   // ל"ע
+        if ("r".equals(k)) { return 0x94A3B8; }   // routine
+        return 0x14B8A6;
+    }
 
     function load() as Void {
         if (fs == null) {
@@ -140,6 +154,7 @@ class MainView extends WatchUi.View {
         _busy = false;
         if (code == 200 && data instanceof Dictionary) {
             Store.save(data, false);
+            Alerts.scheduleNext();
             _status = null;
         } else if (code == 401) {
             Store.setToken(null);
@@ -157,6 +172,7 @@ class MainView extends WatchUi.View {
         _busy = false;
         _direct = null;
         _status = err;
+        Alerts.scheduleNext();
         Ui.version++;
         WatchUi.requestUpdate();
     }
@@ -218,7 +234,7 @@ class MainView extends WatchUi.View {
             stopTimer();
             _pair = null;
             Store.setToken(data.get("token") as String);
-            Store.schedule();
+            Alerts.scheduleNext();
             if (Attention has :vibrate) {
                 Attention.vibrate([new Attention.VibeProfile(60, 250)]);
             }
@@ -344,6 +360,7 @@ class MainView extends WatchUi.View {
         var sum = Store.summary();
         _tiles = [];
 
+        ring(dc, sum);
         dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, k * 50 / 454, Ui.fl, Rtl.line("קקסיה"), c);
 
@@ -448,6 +465,40 @@ class MainView extends WatchUi.View {
         }
     }
 
+    // Along the screen's edge: how far into the event now we are, in its kind's colour.
+    private function ring(dc as Dc, sum) as Void {
+        if (sum == null || !Store.today().equals(sum.get("day"))) {
+            return;
+        }
+        var now = Store.nowMinutes();
+        var ev = Store.list(sum, "ev");
+        var cur = null;
+        for (var i = 0; i < ev.size() && cur == null; i++) {
+            var e = ev[i] as Array;
+            var s = Store.minutes(e[0]);
+            var en = Store.minutes(e[1]);
+            if (s >= 0 && s <= now && now < en && !(Store.skipOn() && Store.filler(e))) {
+                cur = e;
+            }
+        }
+        if (cur == null) {
+            return;
+        }
+        var s = Store.minutes(cur[0]);
+        var p = (now - s).toFloat() / (Store.minutes(cur[1]) - s);
+        var w = dc.getWidth();
+        var r = w / 2 - 5;
+        dc.setPenWidth(6);
+        dc.setColor(0x1F1F1F, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(w / 2, dc.getHeight() / 2, r);
+        if (p > 0.01) {
+            var end = 90 - (360 * (p > 1.0 ? 1.0 : p)).toNumber();
+            dc.setColor(Ui.kindColor(cur), Graphics.COLOR_TRANSPARENT);
+            dc.drawArc(w / 2, dc.getHeight() / 2, r, Graphics.ARC_CLOCKWISE, 90, end == 90 ? 89 : end);
+        }
+        dc.setPenWidth(1);
+    }
+
     private function drawPairing(dc as Dc) as Void {
         var cx = dc.getWidth() / 2;
         var k = dc.getHeight();          // laid out for 454 px, scaled to the screen
@@ -536,11 +587,25 @@ module HebMenu {
         return menu;
     }
 
+    // The settings, each showing its value; selecting one changes it.
+    function prefs(focus as Number) as WatchUi.CustomMenu {
+        var lead = Store.alertLead();
+        var menu = make("הגדרות", [
+            [:alert, lead == 0 ? "התראה: כבויה" : "התראה: " + lead + " דק׳", null],
+            [:skip, Store.skipOn() ? "הפסקות: מדלג" : "הפסקות: מציג", null],
+            [:brief, Store.briefOn() ? "תדריך: פועל" : "תדריך: כבוי", null]
+        ]);
+        menu.setFocus(focus);
+        return menu;
+    }
+
     // Refresh and disconnect, from the home screen (depth 0) or a section (depth 1).
     function settings(view as MainView, depth as Number) as Void {
         WatchUi.pushView(
             // The direct build has no pairing to undo: its login is built in.
-            make("קקסיה", Mode.DIRECT ? [[:refresh, "רענון", null]] : [[:refresh, "רענון", null], [:unpair, "ניתוק השעון", Ui.WARN]]),
+            make("קקסיה", Mode.DIRECT
+                ? [[:refresh, "רענון", null], [:timeline, "ציר זמן", null], [:prefs, "הגדרות", null]]
+                : [[:refresh, "רענון", null], [:timeline, "ציר זמן", null], [:prefs, "הגדרות", null], [:unpair, "ניתוק השעון", Ui.WARN]]),
             new KakasMenuDelegate(view, depth), WatchUi.SLIDE_UP);
     }
 }
@@ -580,7 +645,7 @@ class HebItem extends WatchUi.CustomMenuItem {
         var h = dc.getHeight();
         // The menu marks the focused item itself.
         dc.setColor(_color != null ? _color as Number : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
+        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 5 / 6),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
@@ -600,6 +665,28 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
         if (id == :refresh) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             _view.refresh();
+        } else if (id == :timeline) {
+            var t = new TimelineView();
+            WatchUi.switchToView(t, new TimelineDelegate(t), WatchUi.SLIDE_LEFT);
+        } else if (id == :prefs) {
+            WatchUi.switchToView(HebMenu.prefs(0), new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_LEFT);
+        } else if (id == :alert || id == :skip || id == :brief) {
+            // Change it, then show the menu again with the new value.
+            var s = Application.Storage;
+            var focus = 0;
+            if (id == :alert) {
+                var l = Store.alertLead();
+                s.setValue("sAlert", l == 0 ? 5 : (l == 5 ? 10 : (l == 10 ? 15 : 0)));
+            } else if (id == :skip) {
+                s.setValue("sSkip", !Store.skipOn());
+                focus = 1;
+            } else {
+                s.setValue("sBrief", !Store.briefOn());
+                focus = 2;
+            }
+            Alerts.scheduleNext();
+            Ui.version++;
+            WatchUi.switchToView(HebMenu.prefs(focus), new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_IMMEDIATE);
         } else if (id == :unpair) {
             // Asked first, with "cancel" on top.
             WatchUi.switchToView(

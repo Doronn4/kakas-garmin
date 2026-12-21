@@ -61,13 +61,18 @@ const full = await (await get()).json();
 console.log('full summary:', JSON.stringify(full));
 assert.deepEqual(full.ev.map((e) => e[0]), ['08:00', '10:00', '14:00', '16:00'], 'merged, sorted, hidden dropped');
 assert.equal(full.ev[3][3], 'בניין 12');
+assert.deepEqual(full.ev.map((e) => e[4]), ['r', 't', 'm', ''], 'kinds from the categories');
 assert.equal(full.inq, 1); assert.equal(full.lt, 1); assert.equal(full.pl, 1); assert.equal(full.fm, 1);
 assert.equal(full.msg[0][1], 'מחר מדים א בשעה 07:30 במגרש');
 const lite = await get('?lite=1');
 const liteText = await lite.text();
 console.log(`lite summary: ${liteText.length} bytes`);
 const l = JSON.parse(liteText);
-assert.ok(!l.msg && !l.ev2 && l.ev.length === 4);
+assert.ok(!l.msg && !l.ev2 && l.ev.length === 4, 'lite without next=1: the whole day, for watches up to 1.0.1');
+const n = await (await get('?lite=1&next=1')).json();
+// With next=1, the lite list is the events not yet over, by the server's Israel time (full.upd, a moment ago).
+const mins = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+assert.deepEqual(n.ev.map((e) => e[0]), full.ev.filter((e) => mins(e[1]) > mins(full.upd)).map((e) => e[0]), 'lite: upcoming only');
 assert.equal((await fetch(`${BASE}/watch/summary`, { headers: { authorization: 'Bearer nope' } })).status, 401);
 
 // A second watch, from the same phone: one tap, no sign-in.
