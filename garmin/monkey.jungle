@@ -22,10 +22,12 @@ venusq2m.resourcePath = $(venusq2m.resourcePath);resources-icon40
 # The 240 px Connect IQ 3 watches: smaller fonts (resources-small) too, since the big ones
 # fit neither their screens nor their memory. Their colours: see base.excludeAnnotations.
 fr245m.resourcePath = $(fr245m.resourcePath);resources-small;resources-icon40
+fr645m.resourcePath = $(fr645m.resourcePath);resources-small;resources-icon40
 fr745.resourcePath = $(fr745.resourcePath);resources-small;resources-icon40
 fr945.resourcePath = $(fr945.resourcePath);resources-small;resources-icon40
 fr945lte.resourcePath = $(fr945lte.resourcePath);resources-small;resources-icon40
 fr245m.excludeAnnotations = fullcolor
+fr645m.excludeAnnotations = fullcolor
 fr745.excludeAnnotations = fullcolor
 fr945.excludeAnnotations = fullcolor
 fr945lte.excludeAnnotations = fullcolor
