@@ -18,11 +18,11 @@ export const log = [];
 const tables = {
   users: [{ id: ME, company_id: CO, team: 'צוות 3', role: 'user', position: 'חניך', full_name: 'Test User' }],
   company: [{ id: CO, name: 'פלוגה א', course_id: 'k1' }, { id: CO2, name: 'פלוגה ב', course_id: 'k1' }],
-  daily_schedule: [{ id: 'd1', company_id: CO, date: today, events: [{ time_start: '08:00', time_end: '08:30', title: 'מסדר בוקר' }, { time_start: '13:00', time_end: '14:00', title: 'ארוחת צהריים', hidden: true }, { time_start: '16:00', time_end: '18:00', title: 'שיעור טקטיקה (כיתה 3)', location: 'בניין 12' }] }],
-  team_schedule: [{ id: 't1', company_id: CO, team: 'צוות 3', date: today, events: [{ time_start: '10:00', time_end: '12:00', title: 'שיעור ניווט' }] }],
+  daily_schedule: [{ id: 'd1', company_id: CO, date: today, events: [{ time_start: '08:00', time_end: '08:30', title: 'מסדר בוקר', category: 'שגרה' }, { time_start: '13:00', time_end: '14:00', title: 'ארוחת צהריים', hidden: true }, { time_start: '16:00', time_end: '18:00', title: 'שיעור טקטיקה (כיתה 3)', location: 'בניין 12' }] }],
+  team_schedule: [{ id: 't1', company_id: CO, team: 'צוות 3', date: today, events: [{ time_start: '10:00', time_end: '12:00', title: 'שיעור ניווט', category: 'לוזים צוותיים' }] }],
   personal_schedule: [],
   course_array_member: [{ user_id: ME, array_id: 'a1' }],
-  array_schedule: [{ id: 'as1', array_id: 'a1', date: today, events: [{ time_start: '14:00', time_end: '15:00', title: 'הרצאת מערך' }] }],
+  array_schedule: [{ id: 'as1', array_id: 'a1', date: today, events: [{ time_start: '14:00', time_end: '15:00', title: 'הרצאת מערך', category: 'ארוחות ותפילות' }] }],
   logistics_task: [{ id: 'lt1', title: 'החזרת ציוד', task_date: today, time_start: '09:00' }],
   logistics_task_assignment: [{ id: 'la1', task_id: 'lt1', company_id: CO, status: 'pending', logistics_task: { id: 'lt1', title: 'החזרת ציוד', task_date: today, time_start: '09:00:00' } }],
   inquiry: [

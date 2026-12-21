@@ -74,15 +74,19 @@ Claude `/authorize` request or the watch's `/w?pair=…`. A remembered browser s
 Summary keys the watch reads (keep them short, since watch memory is small):
 - `day`: `YYYY-MM-DD`.
 - `upd`: `HH:MM`, Israel time.
-- `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, category]`.
-  `ev2` and the location are in the full summary only.
+- `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, kind]`. `ev2` and the
+  location are in the full summary only. The lite `ev` is the next 12 events, without the ones
+  already over: the watch keeps those from the last full summary (`Store.keepPast`).
+- The kind is one letter from the site's category (`kind()` in `watch.ts`, and in `Direct.mc`):
+  `a` academy, `t` team, `c` company, `b` breaks, `m` meals and prayers, `l` ל"ע, `r` routine,
+  `''` general. The watch colours events by it, and "skip breaks" skips `b` and `m`.
 - `inq`: the unread inquiries count.
 - `lt` / `ltl`: logistics tasks, a count and a list.
 - `pl` / `pll`: polls, a count and a list.
 - `fm` / `fml`: forms, a count and a list.
 - `msg`: messages, `[title, body]`.
-- `dt` / `dtl` / `dti`: task deadlines (`task_deadline`) not marked done, from a week ago on: a
-  count, a list `[DD.MM, title]`, and the tasks' ids in the same order.
+- `dt` / `dtl`: task deadlines (`task_deadline`) not marked done, from a week ago on: a count and
+  a list `[DD.MM, title]`.
 - `mb` / `mbl`: feedback forms (`mashov`) I have not finished, a count and a list (full summary
   only). "Finished" is the site's own `my_mashov_progress` function. Never fetch `mashov.items`:
   it is large and nested, and the watch could not parse it (error -400).
@@ -161,8 +165,15 @@ monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
 
 ### Code map (`garmin/source`)
 
-- `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
-  every 15 minutes.
+- `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary,
+  then runs `Alerts`.
+- `Alerts.mc` (glance and background scope): alerts before events and the morning brief, as
+  `Background.requestApplicationWake` (the watch buzzes and offers to open the app). It also sets the
+  next background run: just before the next alert, else in 15 minutes, never sooner than 5 minutes
+  after the last run (the system throws otherwise). With alerts and the brief both off, it is the
+  plain 15-minute `Duration` as before. The settings (`sAlert`, `sSkip`, `sBrief` in Storage) are in
+  the menu's "הגדרות" (`HebMenu.prefs`).
+- `Timeline.mc`: the day as coloured blocks on an hour scale, from the menu's "ציר זמן".
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   glance's texts (`nextLine`, `countsLine`, `counts`, `isOver`, `old`).
 - `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and

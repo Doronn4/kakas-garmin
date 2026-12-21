@@ -59,6 +59,8 @@ class KakasService extends System.ServiceDelegate {
     private var _direct = null;
 
     function onTemporalEvent() as Void {
+        // A next run is set before anything else, so a failed fetch does not stop the runs.
+        Store.schedule();
         if (Mode.DIRECT) {
             // The direct build reads kakas.org itself (Direct.mc), today only.
             // Simulator test builds fetch everything here, so the full fetch shows in the log.
@@ -83,7 +85,11 @@ class KakasService extends System.ServiceDelegate {
         );
     }
 
+    // Alerts work from the saved summary, so they still come when the fetch failed.
     function onDirect(err as String?) as Void {
+        if (Store.linked()) {
+            Alerts.run();
+        }
         Background.exit(err == null ? 200 : 0);
     }
 
@@ -92,6 +98,9 @@ class KakasService extends System.ServiceDelegate {
             Store.save(data);
         } else if (code == 401) {
             Store.setToken(null); // unpaired on the server, or the site session ended
+        }
+        if (Store.linked()) {
+            Alerts.run();
         }
         Background.exit(code);
     }

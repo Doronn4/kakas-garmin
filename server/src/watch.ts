@@ -153,6 +153,31 @@ const oneLine = (v: unknown, max: number): string => {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 };
 const hhmm = (v: unknown) => (typeof v === 'string' ? v.slice(0, 5) : '');
+const minutesOf = (v: string) => (/^\d\d:\d\d$/.test(v) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) : -1);
+
+/**
+ * An event's kind, one letter from the site's category, for the watch's colours and for "skip breaks
+ * and meals": a(cademy), t(eam), c(ompany), b(reak), m(eals and prayers), l (ל"ע), r(outine), or
+ * '' (general). The site's own `color` is the same default for most events, so it tells less.
+ */
+export function kind(category: unknown): string {
+  const c = String(category ?? '');
+  if (c.includes('הפסק')) return 'b';
+  if (c.includes('ארוחות') || c.includes('תפילות')) return 'm';
+  if (c.includes('אקדמיה')) return 'a';
+  if (c.includes('צוותי')) return 't';
+  if (c.includes('פלוגתי')) return 'c';
+  if (c.includes('ל"ע') || c.includes('ל.ע')) return 'l';
+  if (c.includes('שגרה')) return 'r';
+  return '';
+}
+
+/** Over at its end, or an hour after its start if it has no end (the watch's Store.isOver). */
+function isOver(e: Row, nowMin: number): boolean {
+  const start = minutesOf(hhmm(e.time_start));
+  const end = minutesOf(hhmm(e.time_end));
+  return (end >= 0 && end <= nowMin) || (end < 0 && start >= 0 && start + 60 <= nowMin);
+}
 
 /** The day's events as the site shows them: a personal schedule replaces the merged one. */
 function eventsFor(date: string, company: Row[], team: Row[], array: Row[], personal: Row[]): Row[] {
@@ -248,10 +273,15 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
   const now = Date.now();
   const openForms = forms.filter((f) => !answered.has(f.id) && (!f.closes_at || new Date(f.closes_at).getTime() > now));
 
+  // The lite (background) list is the next 12 events, not the day's first 12: the watch's alerts
+  // and its glance need what is still to come. The watch keeps the past ones from the full summary.
+  const upd = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  const nowMin = minutesOf(upd);
   const ev = (date: string) =>
     eventsFor(date, company, team, array, personal)
+      .filter((e: Row) => !lite || !isOver(e, nowMin))
       .slice(0, lite ? 12 : 30)
-      .map((e: Row) => [hhmm(e.time_start), hhmm(e.time_end), oneLine(e.title, 48), lite ? '' : oneLine(e.location, 32)]);
+      .map((e: Row) => [hhmm(e.time_start), hhmm(e.time_end), oneLine(e.title, 48), lite ? '' : oneLine(e.location, 32), kind(e.category)]);
   const tasks = pending
     .map((a) => a.logistics_task as Row)
     .sort((a, b) => String(a.task_date ?? a.due_date ?? '9999').localeCompare(String(b.task_date ?? b.due_date ?? '9999')));
@@ -259,7 +289,7 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
   const out: Row = {
     v: 1,
     day: today,
-    upd: new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }).format(new Date()),
+    upd,
     ev: ev(today),
     inq: unread,
     lt: tasks.length,

@@ -58,6 +58,9 @@ module Store {
         var cur = summary();
         var day = d.get("day");
         if (cur != null && day != null && day.equals(cur.get("day"))) {
+            if (d.get("ev2") == null) {
+                d.put("ev", keepPast(list(cur, "ev"), list(d, "ev")));
+            }
             var keys = d.keys();
             for (var i = 0; i < keys.size(); i++) {
                 cur.put(keys[i], d.get(keys[i]));
@@ -68,10 +71,79 @@ module Store {
         }
     }
 
+    // The lite list is the events still to come: the ones already over stay from the full
+    // summary, and so do the locations (the lite list has none).
+    function keepPast(old as Array, fresh as Array) as Array {
+        var now = nowMinutes();
+        var out = [] as Array;
+        for (var i = 0; i < old.size(); i++) {
+            var o = old[i] as Array;
+            if (isOver(o, now) && find(fresh, o) < 0) {
+                out.add(o);
+            }
+        }
+        for (var i = 0; i < fresh.size(); i++) {
+            var f = fresh[i] as Array;
+            var j = find(old, f);
+            if (j >= 0 && f.size() > 3 && (old[j] as Array).size() > 3) {
+                f[3] = (old[j] as Array)[3];
+            }
+            out.add(f);
+        }
+        return out;
+    }
+
+    // The index in `list` of an event with the same start and title as `e`, or -1.
+    function find(list as Array, e as Array) as Number {
+        for (var i = 0; i < list.size(); i++) {
+            var x = list[i] as Array;
+            if ((e[0] as String).equals(x[0]) && (e[2] as String).equals(x[2])) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // The next background run: just before an alert or the morning brief when they are on,
+    // else every 15 minutes (see Alerts).
     function schedule() as Void {
         if (linked()) {
-            Background.registerForTemporalEvent(new Time.Duration(REFRESH_SECONDS));
+            Alerts.scheduleNext();
         }
+    }
+
+    // ---------- settings, kept on the watch (the settings menu) ----------
+
+    // Minutes before an event to alert, 0 for no alerts. 5 unless set.
+    function alertLead() as Number {
+        var v = Application.Storage.getValue("sAlert");
+        return v instanceof Number ? v : 5;
+    }
+
+    // Leave breaks, meals and prayers out of "next" and the alerts. On unless set.
+    function skipOn() as Boolean {
+        return Application.Storage.getValue("sSkip") != false;
+    }
+
+    // A wake-up with the day's first event, a while before it. On unless set.
+    function briefOn() as Boolean {
+        return Application.Storage.getValue("sBrief") != false;
+    }
+
+    // A break, a meal or prayers (the kind, ev[4], is from the server).
+    function filler(e as Array) as Boolean {
+        return e.size() > 4 && ("b".equals(e[4]) || "m".equals(e[4]));
+    }
+
+    // The day's first event that counts (breaks and meals skipped when that is on), or null.
+    function firstReal(ev as Array, skip as Boolean) as Array? {
+        for (var i = 0; i < ev.size(); i++) {
+            var e = ev[i] as Array;
+            if (minutes(e[0]) >= 0 && !(skip && filler(e))) {
+                return e;
+            }
+        }
+        return null;
     }
 
     function today() as String {
@@ -126,18 +198,26 @@ module Store {
         }
         var now = nowMinutes();
         var ev = list(sum, "ev");
+        // A break or a meal now gives way to the next real event, when skipping them is on.
+        var skip = skipOn();
+        var filling = null;
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             var start = minutes(e[0]);
             var end = minutes(e[1]);
+            var f = skip && filler(e);
             if (start >= 0 && start <= now && now < end) {
-                return "עכשיו: " + e[2];
-            }
-            if (start > now) {
+                if (!f) {
+                    return "עכשיו: " + e[2];
+                }
+                if (filling == null) {
+                    filling = e;
+                }
+            } else if (start > now && !f) {
                 return e[0] + " " + e[2];
             }
         }
-        return "אין עוד אירועים";
+        return filling != null ? "עכשיו: " + (filling as Array)[2] : "אין עוד אירועים";
     }
 
     function countsLine(sum) as String {
