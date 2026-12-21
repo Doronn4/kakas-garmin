@@ -48,21 +48,41 @@ class KakasGlance extends WatchUi.GlanceView {
     // The glance's place on the screen is the device's: these are from its simulator
     // files; another device is taken to have the glance end at the screen's right edge.
     private function right(w as Number, y as Number) as Number {
-        var sw = System.getDeviceSettings().screenWidth;
+        var ds = System.getDeviceSettings();
+        if (ds.screenShape == System.SCREEN_SHAPE_RECTANGLE) { // Venu Sq 2: no round edge
+            return w;
+        }
+        var sw = ds.screenWidth;
         var x0 = sw - w;
         var y0 = 4;
-        if (sw == 454) {        // Forerunner 965
+        // Watches with the same screen are told apart by the glance's width.
+        if (sw == 454) {                 // Forerunner 965
             x0 = 132;
             y0 = 2;
-        } else if (sw == 416) { // Venu 2
+        } else if (sw == 416 && w == 275) { // Forerunner 265
+            x0 = 112;
+            y0 = 0;
+        } else if (sw == 416) {          // Venu 2
             x0 = 128;
             y0 = 8;
-        } else if (sw == 390 && w == 260) { // vivoactive 5: same screen as the 6, narrower glance
+        } else if (sw == 390 && w == 260) { // vivoactive 5
             x0 = 120;
             y0 = 3;
-        } else if (sw == 390) { // vivoactive 6 (its glance is 274 wide)
+        } else if (sw == 390 && w == 274) { // vivoactive 6
             x0 = 97;
             y0 = 4;
+        } else if (sw == 390 && w == 261) { // Forerunner 165
+            x0 = 110;
+            y0 = 0;
+        } else if (sw == 390) {          // Forerunner 70 and 170 (257 wide)
+            x0 = 114;
+            y0 = 2;
+        } else if (sw == 360 && w == 240) { // Forerunner 265S
+            x0 = 102;
+            y0 = 0;
+        } else if (sw == 360) {          // Venu 2S (249 wide)
+            x0 = 111;
+            y0 = 7;
         }
         var r = sw / 2.0;
         var dy = r - (y0 + y - 6);

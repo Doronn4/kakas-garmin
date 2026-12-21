@@ -2,3 +2,17 @@ project.manifest = manifest.xml
 # mode/server: the default (server) build, with a stand-in Direct class. direct.jungle swaps in
 # mode/direct-src and mode/direct instead.
 base.sourcePath = source;mode/server
+
+# Launcher icons, shared by the watches whose icon is the same size (compiler.json's
+# launcherIcon). resources-venu2 (70 px) and resources-vivoactive5 (56 px) are picked by name.
+vivoactive6.resourcePath = $(vivoactive6.resourcePath);resources-icon54
+fr70.resourcePath = $(fr70.resourcePath);resources-icon54
+fr165.resourcePath = $(fr165.resourcePath);resources-icon54
+fr165m.resourcePath = $(fr165m.resourcePath);resources-icon54
+fr170.resourcePath = $(fr170.resourcePath);resources-icon54
+fr170m.resourcePath = $(fr170m.resourcePath);resources-icon54
+fr265.resourcePath = $(fr265.resourcePath);resources-icon60
+fr265s.resourcePath = $(fr265s.resourcePath);resources-icon60
+venu2s.resourcePath = $(venu2s.resourcePath);resources-icon61
+venusq2.resourcePath = $(venusq2.resourcePath);resources-icon40
+venusq2m.resourcePath = $(venusq2m.resourcePath);resources-icon40

@@ -20,7 +20,7 @@ for the others, as the build commands in CLAUDE.md name them).
   -NoSignIn          install only; the watch then pairs through the phone as before
   -SignInOnly        sign in and copy the settings file only, not the app
   -NoBrowser         print the sign-in link instead of opening the browser
-  -Model <id>        fr965, venu2, vivoactive5 or vivoactive6: skip detecting the model
+  -Model <id>        the model's id in $Models below (fr965, venu2s, ...): skip detecting it
   -WaitSeconds <n>   how long to wait for a watch to appear (default 90)
 
 Kept ASCII-only: Windows PowerShell 5.1 misreads a script with other characters unless it has
@@ -32,7 +32,7 @@ param(
     [switch]$NoSignIn,
     [switch]$SignInOnly,
     [switch]$NoBrowser,
-    [ValidateSet('fr965', 'venu2', 'vivoactive5', 'vivoactive6')][string]$Model,
+    [ValidateSet('fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m')][string]$Model,
     [int]$WaitSeconds = 90
 )
 
@@ -48,7 +48,17 @@ $Models = @(
     @{ Id = 'fr965'; Name = 'Forerunner 965'; Pattern = '^Forerunner\s*965$'; Files = @('kakas-fr965.prg', '..\bin\kakas.prg') },
     @{ Id = 'venu2'; Name = 'Venu 2'; Pattern = '^Venu\s*2$'; Files = @('kakas-venu2.prg', '..\bin\kakas-venu2.prg') },
     @{ Id = 'vivoactive5'; Name = 'vivoactive 5'; Pattern = '^vi?voactive\s*5$'; Files = @('kakas-vivoactive5.prg', '..\bin\kakas-vivoactive5.prg') },
-    @{ Id = 'vivoactive6'; Name = 'vivoactive 6'; Pattern = '^vi?voactive\s*6$'; Files = @('kakas-vivoactive6.prg', '..\bin\kakas-vivoactive6.prg') }
+    @{ Id = 'vivoactive6'; Name = 'vivoactive 6'; Pattern = '^vi?voactive\s*6$'; Files = @('kakas-vivoactive6.prg', '..\bin\kakas-vivoactive6.prg') },
+    @{ Id = 'fr70'; Name = 'Forerunner 70'; Pattern = '^Forerunner\s*70$'; Files = @('kakas-fr70.prg', '..\bin\kakas-fr70.prg') },
+    @{ Id = 'fr165'; Name = 'Forerunner 165'; Pattern = '^Forerunner\s*165$'; Files = @('kakas-fr165.prg', '..\bin\kakas-fr165.prg') },
+    @{ Id = 'fr165m'; Name = 'Forerunner 165 Music'; Pattern = '^Forerunner\s*165\s*Music$'; Files = @('kakas-fr165m.prg', '..\bin\kakas-fr165m.prg') },
+    @{ Id = 'fr170'; Name = 'Forerunner 170'; Pattern = '^Forerunner\s*170$'; Files = @('kakas-fr170.prg', '..\bin\kakas-fr170.prg') },
+    @{ Id = 'fr170m'; Name = 'Forerunner 170 Music'; Pattern = '^Forerunner\s*170\s*Music$'; Files = @('kakas-fr170m.prg', '..\bin\kakas-fr170m.prg') },
+    @{ Id = 'fr265'; Name = 'Forerunner 265'; Pattern = '^Forerunner\s*265$'; Files = @('kakas-fr265.prg', '..\bin\kakas-fr265.prg') },
+    @{ Id = 'fr265s'; Name = 'Forerunner 265S'; Pattern = '^Forerunner\s*265\s*S$'; Files = @('kakas-fr265s.prg', '..\bin\kakas-fr265s.prg') },
+    @{ Id = 'venu2s'; Name = 'Venu 2S'; Pattern = '^Venu\s*2\s*S$'; Files = @('kakas-venu2s.prg', '..\bin\kakas-venu2s.prg') },
+    @{ Id = 'venusq2'; Name = 'Venu Sq 2'; Pattern = '^Venu\s*Sq\.?\s*2$'; Files = @('kakas-venusq2.prg', '..\bin\kakas-venusq2.prg') },
+    @{ Id = 'venusq2m'; Name = 'Venu Sq 2 Music'; Pattern = '^Venu\s*Sq\.?\s*2\s*Music(\s*Edition)?$'; Files = @('kakas-venusq2m.prg', '..\bin\kakas-venusq2m.prg') }
 )
 
 function Say([string]$text, [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
@@ -283,7 +293,7 @@ try {
     if ($Target) {
         if (-not (Test-Path -LiteralPath $Target)) { Fail "Folder not found: $Target" }
         if (-not $SignInOnly) {
-            if (-not $Model) { Fail 'With -Target, also give -Model (fr965, venu2, vivoactive5 or vivoactive6).' }
+            if (-not $Model) { Fail ('With -Target, also give -Model: ' + (($Models | ForEach-Object { $_.Id }) -join ', ') + '.') }
             $m = $Models | Where-Object { $_.Id -eq $Model }
             $prg = Find-Prg $m
             if (-not $prg) { Fail "No app file for the $($m.Name) next to this script." }

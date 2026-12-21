@@ -1,7 +1,8 @@
 התקנת Kakas בשעון Garmin, גרסה {version}
 =====================================
 
-מתאים ל-Forerunner 965, ל-Venu 2 ול-vívoactive 5 ו-6, וצריך מחשב Windows.
+מתאים ל-Forerunner 70, 165, 170, 265, 265S ו-965, ל-Venu 2, 2S ו-Sq 2 ול-vívoactive 5 ו-6,
+וצריך מחשב Windows.
 
 1. מחלצים את כל הקבצים מה-zip לתיקייה (קליק ימני ← Extract All).
 2. לוחצים פעמיים על install.cmd.
