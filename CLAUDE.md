@@ -132,13 +132,21 @@ monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
 ### Two builds: server (default) and direct
 
 - **Server** (`monkey.jungle`, the default, for everyone): data from the Kakas server, paired with a
-  code. `mode/server/Mode.mc` sets `Mode.DIRECT = false`.
+  code. `mode/server/Mode.mc` sets `Mode.DIRECT = false`, and `mode/server/Direct.mc` is an empty
+  stand-in, so the direct build's code is not in the build everyone installs.
 - **Direct** (`-f "monkey.jungle;direct.jungle"`): the watch reads Supabase itself, with a login
   compiled in, and no server. For developers and testing. `node tools/direct.mjs --config <json
   with supabase_url, anon_key> --token-file <refresh token>` writes `mode/direct/Mode.mc`, which
   holds a login: it is gitignored, never commit it. The refresh token must be a session of its
-  own (Supabase refresh tokens are single use). `Direct.mc` builds the same summary as
-  `watch.ts`, so the screens do not know which build they are in; keep the two in step.
+  own (Supabase refresh tokens are single use). `mode/direct-src/Direct.mc` builds the same
+  summary as `watch.ts` with the same queries and rules (sharedScope, array schedules, the
+  personal-schedule rule, repeats dropped, `x-acting-company`), so the screens do not know which
+  build they are in. Keep the two in step.
+- `Direct.mc` is the one place a Supabase refresh happens outside the server's `Account`
+  object. A lock in Storage (`rtLock`) keeps the background and the app from refreshing at the
+  same time; a refused token is marked dead (`rtDead`) and never sent again, until a new build
+  brings a new seed; a refresh with no answer is sent once more right away, inside Supabase's
+  reuse window.
 - `tools/direct.mjs --test-access <access token> --test-uid <id>`: a simulator test build with a
   short-lived access token and no refresh token, so no real login is used up. Its background
   fetch is the full one, so `System.println` in `Direct.finish()` shows every count in
@@ -146,7 +154,6 @@ monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
 
 ### Code map (`garmin/source`)
 
-- `Direct.mc` (background scope): the direct build's data source (login, requests, summary).
 - `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
   every 15 minutes.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the

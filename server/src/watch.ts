@@ -159,8 +159,14 @@ function eventsFor(date: string, company: Row[], team: Row[], array: Row[], pers
   const on = (rows: Row[]) => rows.filter((r) => r.date === date).flatMap((r) => (Array.isArray(r.events) ? r.events : []));
   const own = personal.find((r) => r.date === date);
   const events = own && Array.isArray(own.events) ? own.events : [...on(company), ...on(team), ...on(array)];
+  // Exact repeats (same start, end and title) are dropped: the site's data has had them.
+  const seen = new Set<string>();
   return events
     .filter((e: Row) => e && !e.hidden)
+    .filter((e: Row) => {
+      const key = `${hhmm(e.time_start)}|${hhmm(e.time_end)}|${oneLine(e.title, 48)}`;
+      return !seen.has(key) && !!seen.add(key);
+    })
     .sort((a: Row, b: Row) => String(a.time_start ?? '').localeCompare(String(b.time_start ?? '')));
 }
 
@@ -173,6 +179,26 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
   const range = { date: [`gte.${today}`, `lte.${last}`], select: 'date,events' };
   const arrays = await ctx.arrayIds().catch(() => [] as string[]);
   const inList = (ids: string[]) => `in.(${ids.map((i) => `"${i}"`).join(',')})`;
+
+  // Task deadlines (from the past week on, with my own status) and active feedback forms. Newer
+  // than the rest of the summary: if either fails, it is logged and left out, not fatal.
+  const warn = (what: string) => (e: unknown) => {
+    console.warn(`watch summary: ${what} left out:`, e instanceof RestError ? `${e.status} ${e.message}` : e);
+    return null;
+  };
+  const deadlinesP = r
+    .select('task_deadline', {
+      company_id: `eq.${companyId}`,
+      due_date: `gte.${addDays(today, -7)}`,
+      select: 'id,title,due_date,team,task_status(status)',
+      'task_status.user_id': `eq.${userId}`,
+      order: 'due_date.asc',
+      limit: '50',
+    })
+    .catch(warn('task_deadline'));
+  const mashovsP = lite
+    ? Promise.resolve(null)
+    : r.select('mashov', { company_id: `eq.${companyId}`, is_active: 'eq.true', select: 'id,title', order: 'created_at.desc', limit: '20' }).catch(warn('mashov'));
 
   const [company, team, personal, array, inquiries, pending, polls, forms, messages] = await Promise.all([
     r.select('daily_schedule', { ...range, company_id: `eq.${companyId}` }),
@@ -199,27 +225,19 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
         }),
   ]);
 
-  // Task deadlines (from the past week on) and active feedback forms. Newer than the rest of the
-  // summary: if either fails, it is left out rather than failing the summary.
-  const [deadlines, mashovs] = await Promise.all([
-    r.select('task_deadline', { company_id: `eq.${companyId}`, due_date: `gte.${addDays(today, -7)}`, select: 'id,title,due_date,team', order: 'due_date.asc', limit: '50' }).catch(() => [] as Row[]),
-    lite ? Promise.resolve([] as Row[]) : r.select('mashov', { company_id: `eq.${companyId}`, is_active: 'eq.true', select: 'id,title', order: 'created_at.desc', limit: '20' }).catch(() => [] as Row[]),
-  ]);
-  const myDeadlines = deadlines.filter((d) => !d.team || !me.team || d.team === me.team);
-  const [statuses, progress] = await Promise.all([
-    myDeadlines.length ? r.select('task_status', { user_id: `eq.${userId}`, task_id: inList(myDeadlines.map((d) => d.id)), select: 'task_id,status' }).catch(() => [] as Row[]) : [],
-    mashovs.length ? r.rpc('my_mashov_progress', { p_mashov_ids: mashovs.map((m) => m.id) }).catch(() => null) : [],
-  ]);
-  const doneTasks = new Set(statuses.filter((s) => s.status === 'done').map((s) => s.task_id));
-  const openDeadlines = myDeadlines.filter((d) => !doneTasks.has(d.id));
-  const finished = new Set((progress ?? []).filter((p) => p.complete).map((p) => p.mashov_id));
-  const openMashov = progress === null ? null : mashovs.filter((m) => !finished.has(m.id));
+  const [deadlines, mashovs] = await Promise.all([deadlinesP, mashovsP]);
+  const isDone = (d: Row) => Array.isArray(d.task_status) && d.task_status.some((s: Row) => s?.status === 'done');
+  const openDeadlines =
+    deadlines === null ? null : deadlines.filter((d) => (!d.team || !me.team || d.team === me.team) && !isDone(d));
 
-  const [reads, votes, answers] = await Promise.all([
+  const [reads, votes, answers, progress] = await Promise.all([
     inquiries.length ? r.select('inquiry_read', { user_id: `eq.${userId}`, inquiry_id: inList(inquiries.map((i) => i.id)), select: 'inquiry_id,last_read_at' }) : [],
     polls.length ? r.select('poll_vote', { voter_id: `eq.${userId}`, poll_id: inList(polls.map((p) => p.id)), select: 'poll_id' }) : [],
     forms.length ? r.select('form_response', { user_id: `eq.${userId}`, form_id: inList(forms.map((f) => f.id)), select: 'form_id' }) : [],
+    mashovs?.length ? r.rpc('my_mashov_progress', { p_mashov_ids: mashovs.map((m) => m.id) }).catch(warn('my_mashov_progress')) : mashovs && [],
   ]);
+  const finished = new Set((progress ?? []).filter((p) => p.complete).map((p) => p.mashov_id));
+  const openMashov = mashovs === null || progress === null ? null : mashovs.filter((m) => !finished.has(m.id));
   const lastRead = new Map(reads.map((x) => [x.inquiry_id, x.last_read_at]));
   const unread = inquiries.filter((i) => {
     const read = lastRead.get(i.id);
@@ -233,7 +251,7 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
   const ev = (date: string) =>
     eventsFor(date, company, team, array, personal)
       .slice(0, lite ? 12 : 30)
-      .map((e: Row) => [hhmm(e.time_start), hhmm(e.time_end), oneLine(e.title, 48), lite ? '' : oneLine(e.location, 32), oneLine(e.category, 18)]);
+      .map((e: Row) => [hhmm(e.time_start), hhmm(e.time_end), oneLine(e.title, 48), lite ? '' : oneLine(e.location, 32)]);
   const tasks = pending
     .map((a) => a.logistics_task as Row)
     .sort((a, b) => String(a.task_date ?? a.due_date ?? '9999').localeCompare(String(b.task_date ?? b.due_date ?? '9999')));
@@ -247,11 +265,12 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
     lt: tasks.length,
     pl: polls.filter((p) => !voted.has(p.id)).length,
     ltl: tasks.slice(0, lite ? 3 : 8).map((t) => [t.task_date ? t.task_date.slice(8, 10) + '.' + t.task_date.slice(5, 7) : '', hhmm(t.time_start), oneLine(t.title, 48)]),
-    // Task deadlines not marked done: a count, [DD.MM, title] to show, and their ids.
-    dt: openDeadlines.length,
-    dtl: openDeadlines.slice(0, lite ? 3 : 8).map((d) => [String(d.due_date).slice(8, 10) + '.' + String(d.due_date).slice(5, 7), oneLine(d.title, 48)]),
-    dti: openDeadlines.slice(0, lite ? 3 : 8).map((d) => d.id),
   };
+  // Task deadlines not marked done: a count and [DD.MM, title] to show.
+  if (openDeadlines) {
+    out.dt = openDeadlines.length;
+    out.dtl = openDeadlines.slice(0, lite ? 3 : 8).map((d) => [String(d.due_date).slice(8, 10) + '.' + String(d.due_date).slice(5, 7), oneLine(d.title, 48)]);
+  }
   if (!lite) {
     out.ev2 = ev(addDays(today, 1));
     out.fm = openForms.length;

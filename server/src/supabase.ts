@@ -83,6 +83,9 @@ export class RestError extends Error {
   }
 }
 
+/** Database functions that only read, and that the server may call (see Rest.rpc). */
+const READ_ONLY_RPC = new Set(['my_mashov_progress']);
+
 /** Read-only PostgREST access as one user. */
 export class Rest {
   constructor(
@@ -120,8 +123,12 @@ export class Rest {
     return (await res.json()) as T[];
   }
 
-  /** POST /rest/v1/rpc/<fn>: a database function, as the site calls it (read-only ones only). */
+  /**
+   * POST /rest/v1/rpc/<fn>: a database function, as the site calls it. Only the read-only
+   * functions in READ_ONLY_RPC may be called, so the server still never writes.
+   */
   async rpc<T = Record<string, any>>(fn: string, args: Record<string, unknown>): Promise<T[]> {
+    if (!READ_ONLY_RPC.has(fn)) throw new Error(`Not an allowed read-only function: ${fn}`);
     const headers: Record<string, string> = {
       apikey: this.cfg.anonKey,
       Authorization: `Bearer ${this.accessToken}`,

@@ -20,13 +20,14 @@ const cfgPath = arg("config");
 const cfg = cfgPath ? JSON.parse(fs.readFileSync(cfgPath, "utf8")) : {};
 const url = arg("url") ?? cfg.supabase_url;
 const anon = arg("anon") ?? cfg.anon_key;
-const token = (arg("token-file") ? fs.readFileSync(arg("token-file"), "utf8") : arg("token") ?? "").trim();
+// The refresh token only from a file: on the command line it would be kept in the shell's history.
+const token = (arg("token-file") ? fs.readFileSync(arg("token-file"), "utf8") : "").trim();
 // Simulator tests: --test-access <short-lived access token> --test-uid <user id>, and no refresh token.
 const testAccess = arg("test-access") ?? "";
 const testUid = arg("test-uid") ?? "";
 
 if (!url || !anon || (!token && !testAccess)) {
-  console.error("Needs --config (or --url and --anon) and --token-file (or --token). See the top of this file.");
+  console.error("Needs --config (or --url and --anon) and --token-file. See the top of this file.");
   process.exit(1);
 }
 for (const [k, v] of Object.entries({ url, anon, token, testAccess, testUid })) {

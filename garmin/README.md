@@ -52,9 +52,8 @@
 | `resources/fonts/` | גופני Heebo בעברית (SIL Open Font License), נוצרים עם `tools/make_font.py` |
 | `resources/settings/properties.xml` | כתובת השרת (`ServerUrl`) |
 | `tools/preview.py` | תצוגה מקדימה של המסכים בלי ה-SDK: `python tools/preview.py tools/sample-summary.json .` |
-
-| `source/Direct.mc` | הבנייה הישירה: קריאה מהקקסיה ישירות מהשעון, בלי השרת |
-| `mode/server/Mode.mc`, `direct.jungle`, `tools/direct.mjs` | בחירת הבנייה: שרת (ברירת המחדל) או ישירה |
+| `mode/direct-src/Direct.mc` | הבנייה הישירה: קריאה מהקקסיה ישירות מהשעון, בלי השרת |
+| `mode/server/`, `direct.jungle`, `tools/direct.mjs` | בחירת הבנייה: שרת (ברירת המחדל, בלי הקוד של הבנייה הישירה) או ישירה |
 
 ## בנייה ישירה (למפתחים)
 
