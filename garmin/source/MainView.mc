@@ -18,10 +18,6 @@ module Ui {
     const ACCENT = 0x4FA3FF;
     const NOW = 0x5BD67A;
     const WARN = 0xFF8A65;
-    const CARD = 0x1C1C1C;
-    const CARD_NOW = 0x10301C;
-    const CARD_FOCUS = 0x173452;
-    const CHIP = 0x333333;
 
     var fs = null;       // Hebrew fonts: small, large, extra large
     var fl = null;
@@ -143,7 +139,7 @@ class MainView extends WatchUi.View {
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         _busy = false;
         if (code == 200 && data instanceof Dictionary) {
-            Store.save(data);
+            Store.save(data, false);
             _status = null;
         } else if (code == 401) {
             Store.setToken(null);
@@ -425,7 +421,7 @@ class MainView extends WatchUi.View {
             var x1 = cx + half;
             _tiles.add([y0, y1]);
             var focused = i == _focus;
-            dc.setColor(focused ? Ui.CARD_FOCUS : Ui.CARD, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(focused ? Palette.CARD_FOCUS : Palette.CARD, Graphics.COLOR_TRANSPARENT);
             dc.fillRoundedRectangle(x0, y0, x1 - x0, th, th / 4);
             if (focused) {
                 dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
@@ -464,7 +460,7 @@ class MainView extends WatchUi.View {
         // The code on a dark card: the page shows it too, to check it is this watch.
         var code = _pair.get("user_code") instanceof String ? _pair.get("user_code") as String : "";
         var cw = dc.getTextWidthInPixels(code, Ui.fxl) + k * 40 / 454;
-        dc.setColor(Ui.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(Palette.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
         dc.fillRoundedRectangle(cx - cw / 2, k * 205 / 454, cw, k * 66 / 454, k * 16 / 454);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, k * 238 / 454, Ui.fxl, code, c);

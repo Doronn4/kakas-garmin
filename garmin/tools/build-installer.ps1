@@ -48,7 +48,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $build = Join-Path $out 'build'
 Push-Location $garmin
 try {
-    foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m') {
+    foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m', 'fr245m', 'fr745', 'fr945', 'fr945lte') {
         Write-Host "Building $device ($version)..."
         $prg = Join-Path $build "kakas-$device.prg"
         $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -w 2>&1 | Out-String

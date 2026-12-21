@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
-    <iq:application entry="KakasApp" id="d67fa9167e5244d68f38a5dbb1d9b03b" launcherIcon="@Drawables.LauncherIcon" minApiLevel="4.2.0" name="@Strings.AppName" type="widget" version="1.0.1">
+    <iq:application entry="KakasApp" id="d67fa9167e5244d68f38a5dbb1d9b03b" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.3.0" name="@Strings.AppName" type="widget" version="1.0.1">
         <iq:products>
             <iq:product id="fr965"/>
             <iq:product id="venu2"/>
@@ -16,6 +16,10 @@
             <iq:product id="venu2s"/>
             <iq:product id="venusq2"/>
             <iq:product id="venusq2m"/>
+            <iq:product id="fr245m"/>
+            <iq:product id="fr745"/>
+            <iq:product id="fr945"/>
+            <iq:product id="fr945lte"/>
         </iq:products>
         <iq:permissions>
             <iq:uses-permission id="Background"/>

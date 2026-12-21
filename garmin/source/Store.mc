@@ -50,7 +50,7 @@ module Store {
         var p = Application.Properties.getValue("PairToken");
         if (p instanceof String && p.length() > 0) {
             Application.Storage.setValue("token", p);
-            Application.Storage.deleteValue("sum"); // it may be another account's
+            forget(); // it may be another account's
             Application.Properties.setValue("PairToken", "");
         }
     }
@@ -58,31 +58,91 @@ module Store {
     function setToken(t as String?) as Void {
         if (t == null) {
             Application.Storage.deleteValue("token");
-            Application.Storage.deleteValue("sum");
+            forget();
         } else {
             Application.Storage.setValue("token", t);
         }
     }
 
-    function summary() as Dictionary? {
-        var s = Application.Storage.getValue("sum");
-        return s instanceof Dictionary ? s : null;
+    // The summary is kept in three parts, because the glance and the background have only
+    // 32 KB on the older watches (Forerunner 245 Music, 745, 945) and a full summary does not
+    // fit there: "sum" is the app's last full summary, "lite" the background's since then
+    // (today only, no lists), and "gl" the little the glance shows.
+    function forget() as Void {
+        Application.Storage.deleteValue("sum");
+        Application.Storage.deleteValue("lite");
+        Application.Storage.deleteValue("gl");
     }
 
-    // A summary from the server. The background's is "lite" (today only, no lists):
-    // on the same day it updates the full one instead of replacing it.
-    function save(d as Dictionary) as Void {
-        var cur = summary();
-        var day = d.get("day");
-        if (cur != null && day != null && day.equals(cur.get("day"))) {
-            var keys = d.keys();
-            for (var i = 0; i < keys.size(); i++) {
-                cur.put(keys[i], d.get(keys[i]));
-            }
-            Application.Storage.setValue("sum", cur);
+    // The app's view: the full summary, updated by the background's lite one of the same day.
+    // A lite one from a later day replaces it, as a full one would.
+    function summary() as Dictionary? {
+        var s = Application.Storage.getValue("sum");
+        var l = Application.Storage.getValue("lite");
+        if (!(l instanceof Dictionary)) {
+            return s instanceof Dictionary ? s : null;
+        }
+        if (!(s instanceof Dictionary) || !sameDay(s, l)) {
+            return l;
+        }
+        var keys = l.keys();
+        for (var i = 0; i < keys.size(); i++) {
+            s.put(keys[i], l.get(keys[i]));
+        }
+        return s;
+    }
+
+    // What the glance reads: its own small copy. A watch that updated the app has none until
+    // the next fetch: until then it shows the full summary if there is memory for it, or
+    // "waiting for data".
+    function glance() as Dictionary? {
+        var g = Application.Storage.getValue("gl");
+        if (g instanceof Dictionary) {
+            return g;
+        }
+        return System.getSystemStats().freeMemory > 48000 ? summary() : null;
+    }
+
+    // A summary from the server. Neither save loads the full one: the background could not.
+    function save(d as Dictionary, lite as Boolean) as Void {
+        var prev = Application.Storage.getValue("gl");
+        Application.Storage.setValue("gl", glanceOf(d, prev instanceof Dictionary ? prev : null));
+        if (lite) {
+            Application.Storage.setValue("lite", d);
         } else {
             Application.Storage.setValue("sum", d);
+            Application.Storage.deleteValue("lite");
         }
+    }
+
+    // The glance's keys, and today's events as [start, end, title]. A lite summary lacks some
+    // counts (feedback, "mb"): those stay as the last full one had them that day.
+    function glanceOf(d as Dictionary, prev as Dictionary?) as Dictionary {
+        var g = {} as Dictionary<String, Object>;
+        var keys = ["day", "upd", "inq", "lt", "dt", "mb", "pl", "fm"];
+        var same = prev != null && sameDay(prev, d);
+        for (var i = 0; i < keys.size(); i++) {
+            var v = d.get(keys[i]);
+            if (v == null && same) {
+                v = (prev as Dictionary).get(keys[i]);
+            }
+            if (v != null) {
+                g.put(keys[i], v as Object);
+            }
+        }
+        var ev = list(d, "ev");
+        var out = [];
+        for (var i = 0; i < ev.size(); i++) {
+            var e = ev[i] as Array;
+            out.add([e[0], e[1], e[2]]);
+        }
+        g.put("ev", out);
+        return g;
+    }
+
+    function sameDay(a as Dictionary, b as Dictionary) as Boolean {
+        var day = a.get("day");
+        return day != null && day.equals(b.get("day"));
     }
 
     function schedule() as Void {

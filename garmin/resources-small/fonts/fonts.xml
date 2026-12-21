@@ -1,0 +1,8 @@
+<fonts>
+    <!-- The 240 px watches (Forerunner 245 Music, 745, 945): the same fonts at about half the size,
+         from tools/make_font.py (16, 22, 28; the glance's 18). They replace resources/fonts. -->
+    <font id="HebG" filename="heb_g.fnt" antialias="true" scope="glance"/>
+    <font id="HebS" filename="heb_s.fnt" antialias="true"/>
+    <font id="HebL" filename="heb_l.fnt" antialias="true"/>
+    <font id="HebXL" filename="heb_xl.fnt" antialias="true"/>
+</fonts>
