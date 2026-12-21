@@ -90,7 +90,7 @@ class KakasService extends System.ServiceDelegate {
 
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         if (code == 200 && data instanceof Dictionary) {
-            Store.save(data);
+            Store.save(data, true);
         } else if (code == 401) {
             Store.setToken(null); // unpaired on the server, or the site session ended
         }

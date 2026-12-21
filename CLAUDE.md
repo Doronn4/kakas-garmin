@@ -5,7 +5,8 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
 
 - `server/`: a Cloudflare Worker (TypeScript). It is an MCP connector for Claude (OAuth, `/mcp`) and
   the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user; it never writes.
-- `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 265, 265S and 965,
+- `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 245 Music, 265, 265S,
+  745, 945 and 965,
   the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
   (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
   and a scrolling screen for each tile.
@@ -224,6 +225,19 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
   and FR 265; 390 px: the vívoactive 5 and 6, FR 70, 165, 170; 360 px: the Venu 2S and FR 265S).
   The Venu Sq 2 is a 320x360 rectangle: check `screenShape` wherever the round edge is kept
   clear (the home tiles, the section's card width, the glance's right edge).
+- **The older Forerunners** (245 Music, 745, 945, 945 LTE: 240 px, Connect IQ 3.3, hence
+  `minApiLevel` 3.3.0):
+  - Fonts: half-size ones in `resources-small/` (`monkey.jungle` adds it for them). Section
+    sizes scale with the text font's height (`px()` in `SectionView`); anything new laid out in
+    pixels should too.
+  - Colours: 64 (each channel 00, 55, AA or FF), so dark greys turn black. The card colours are
+    in `Palette.mc` in two versions, picked by `excludeAnnotations` in `monkey.jungle`.
+  - Memory: the glance and the background have 32 KB and 64 KB. Neither loads the full summary:
+    the background saves its lite one as `lite`, both saves write the glance's small copy `gl`,
+    and `Store.summary()` merges `lite` into `sum` for the app.
+  - No touchscreen: START opens a cut message (`SectionView.press()`).
+  - The 245 and 55 have only 64 KB for the whole app: the code and fonts alone take 54 KB, so
+    they are not supported yet. The Forerunner 45 runs no apps.
   Fonts don't scale: size anything that holds text from the text (`Ui.badge` grows to fit).
   Keep text inside the round edge; the usable width at a given height is
   `2 * sqrt(r^2 - dy^2)`.

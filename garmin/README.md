@@ -1,6 +1,6 @@
 # קקסיה ל-Garmin (Forerunner, Venu ו-vívoactive)
 
-מתאים ל-Forerunner 70, 165, 170, 265, 265S ו-965, ל-Venu 2, 2S ו-Sq 2 ול-vívoactive 5 ו-6
+מתאים ל-Forerunner 70, 165, 170, 245 Music, 265, 265S, 745, 945 ו-965, ל-Venu 2, 2S ו-Sq 2 ול-vívoactive 5 ו-6
 (כולל גרסאות ה-Music).
 
 ווידג'ט לשעון שמציג נתונים מהקקסיה, קריאה בלבד:

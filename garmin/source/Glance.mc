@@ -20,7 +20,7 @@ class KakasGlance extends WatchUi.GlanceView {
         dc.clear();
         var w = dc.getWidth();
         var h = dc.getHeight();
-        var sum = Store.summary();
+        var sum = Store.glance();
         var next = Store.nextLine(sum);
         var second = Store.countsLine(sum);
         var just = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
@@ -30,7 +30,7 @@ class KakasGlance extends WatchUi.GlanceView {
         }
         // The glance is a rectangle at the top of the round screen: its right end is
         // hidden by the edge, the more so the higher the row.
-        if (second.length() == 0 || h < 64) {
+        if (second.length() == 0 || h < 2 * dc.getFontHeight(_font)) {
             var r = right(w, h / 2);
             dc.drawText(r, h / 2, _font, Rtl.fit(dc, next, _font, r), just);
             return;
@@ -83,6 +83,12 @@ class KakasGlance extends WatchUi.GlanceView {
         } else if (sw == 360) {          // Venu 2S (249 wide)
             x0 = 111;
             y0 = 7;
+        } else if (sw == 240 && w == 161) { // Forerunner 945 (its simulator.json says -2,
+            x0 = 71;                     // which cuts more than the screen does)
+            y0 = 4;
+        } else if (sw == 240) {          // Forerunner 245 Music and 745 (151 wide)
+            x0 = 70;
+            y0 = 9;
         }
         var r = sw / 2.0;
         var dy = r - (y0 + y - 6);

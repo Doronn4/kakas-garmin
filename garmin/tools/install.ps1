@@ -32,7 +32,7 @@ param(
     [switch]$NoSignIn,
     [switch]$SignInOnly,
     [switch]$NoBrowser,
-    [ValidateSet('fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m')][string]$Model,
+    [ValidateSet('fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m', 'fr245m', 'fr745', 'fr945', 'fr945lte')][string]$Model,
     [int]$WaitSeconds = 90
 )
 
@@ -58,7 +58,11 @@ $Models = @(
     @{ Id = 'fr265s'; Name = 'Forerunner 265S'; Pattern = '^Forerunner\s*265\s*S$'; Files = @('kakas-fr265s.prg', '..\bin\kakas-fr265s.prg') },
     @{ Id = 'venu2s'; Name = 'Venu 2S'; Pattern = '^Venu\s*2\s*S$'; Files = @('kakas-venu2s.prg', '..\bin\kakas-venu2s.prg') },
     @{ Id = 'venusq2'; Name = 'Venu Sq 2'; Pattern = '^Venu\s*Sq\.?\s*2$'; Files = @('kakas-venusq2.prg', '..\bin\kakas-venusq2.prg') },
-    @{ Id = 'venusq2m'; Name = 'Venu Sq 2 Music'; Pattern = '^Venu\s*Sq\.?\s*2\s*Music(\s*Edition)?$'; Files = @('kakas-venusq2m.prg', '..\bin\kakas-venusq2m.prg') }
+    @{ Id = 'venusq2m'; Name = 'Venu Sq 2 Music'; Pattern = '^Venu\s*Sq\.?\s*2\s*Music(\s*Edition)?$'; Files = @('kakas-venusq2m.prg', '..\bin\kakas-venusq2m.prg') },
+    @{ Id = 'fr245m'; Name = 'Forerunner 245 Music'; Pattern = '^Forerunner\s*245\s*(Music|M)$'; Files = @('kakas-fr245m.prg', '..\bin\kakas-fr245m.prg') },
+    @{ Id = 'fr745'; Name = 'Forerunner 745'; Pattern = '^Forerunner\s*745$'; Files = @('kakas-fr745.prg', '..\bin\kakas-fr745.prg') },
+    @{ Id = 'fr945'; Name = 'Forerunner 945'; Pattern = '^Forerunner\s*945$'; Files = @('kakas-fr945.prg', '..\bin\kakas-fr945.prg') },
+    @{ Id = 'fr945lte'; Name = 'Forerunner 945 LTE'; Pattern = '^Forerunner\s*945\s*LTE$'; Files = @('kakas-fr945lte.prg', '..\bin\kakas-fr945lte.prg') }
 )
 
 function Say([string]$text, [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
