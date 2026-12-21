@@ -17,6 +17,9 @@ class TimelineView extends WatchUi.View {
     private function aroundNow() as Number {
         var now = Store.nowMinutes();
         var s = now - now % 30 - 60;
+        if (s > 24 * 60 - SPAN) {
+            s = 24 * 60 - SPAN;   // late in the evening: the scale ends at midnight
+        }
         return s < 0 ? 0 : s;
     }
 

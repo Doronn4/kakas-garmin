@@ -591,9 +591,9 @@ module HebMenu {
     function prefs(focus as Number) as WatchUi.CustomMenu {
         var lead = Store.alertLead();
         var menu = make("הגדרות", [
-            [:alert, lead == 0 ? "התראה: כבויה" : "התראה: " + lead + " דק׳ לפני", null],
+            [:alert, lead == 0 ? "התראה: כבויה" : "התראה: " + lead + " דק׳", null],
             [:skip, Store.skipOn() ? "הפסקות: מדלג" : "הפסקות: מציג", null],
-            [:brief, Store.briefOn() ? "תדריך בוקר: פועל" : "תדריך בוקר: כבוי", null]
+            [:brief, Store.briefOn() ? "תדריך: פועל" : "תדריך: כבוי", null]
         ]);
         menu.setFocus(focus);
         return menu;
@@ -645,7 +645,7 @@ class HebItem extends WatchUi.CustomMenuItem {
         var h = dc.getHeight();
         // The menu marks the focused item itself.
         dc.setColor(_color != null ? _color as Number : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
+        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 5 / 6),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
