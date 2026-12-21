@@ -268,6 +268,8 @@ class SectionView extends WatchUi.View {
         var kinds = [
             ["פניות שלא נקראו", "inq", null],
             ["משימות לוגיסטיקה", "lt", "ltl"],
+            ["משימות להגשה", "dt", "dtl"],
+            ["משובים למילוי", "mb", "mbl"],
             ["סקרים פתוחים", "pl", "pll"],
             ["טפסים למילוי", "fm", "fml"]
         ];

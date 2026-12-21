@@ -1,3 +1,5 @@
 bin/
 .vscode/
 *.prg
+mode/direct/
+*.der
