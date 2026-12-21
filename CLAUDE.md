@@ -128,6 +128,13 @@ monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
   (redirect monkeydo's stdout to a file). Otherwise, draw on the screen.
 - Install on a watch: connect it by USB and copy the `.prg` to `Internal Storage\GARMIN\Apps`. The
   watch shows up over MTP, not as a drive letter. It installs once unplugged.
+- Installer for people without the SDK: `garmin/tools/build-installer.ps1` builds both watches into
+  `garmin/dist/kakas-installer-<version>.zip` (git ignores `dist/`): `install.cmd` + `install.ps1`,
+  `kakas-fr965.prg`, `kakas-venu2.prg`, and `README.txt` (Hebrew, from `tools/README-installer.txt`).
+  `install.ps1` waits for the watch over MTP (or a `GARMIN\Apps` drive), picks the `.prg` by the name
+  Windows shows ("Forerunner 965", "Venu 2"), and copies it as `kakas.prg`. A new device needs its
+  entry in `$Models` there and a build in `build-installer.ps1`. Keep both scripts ASCII-only:
+  Windows PowerShell 5.1 misreads other characters in a file without a byte-order mark.
 
 ### Two builds: server (default) and direct
 
@@ -208,3 +215,5 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
 2. Add its glance position in `Glance.right()`.
 3. Build with no warnings, then check the glance, home screen, sections and pairing in the
    simulator.
+4. Add it to the installer: its name pattern and file in `$Models` in `tools/install.ps1`, and its
+   id in the build loop of `tools/build-installer.ps1`.

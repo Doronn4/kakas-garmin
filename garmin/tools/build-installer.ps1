@@ -1,0 +1,68 @@
+<#
+Builds the Kakas installer zip to send to people: the app for each watch plus install.cmd.
+
+  powershell -ExecutionPolicy Bypass -File garmin\tools\build-installer.ps1
+
+Makes garmin\dist\kakas-installer-<version>.zip, with:
+  install.cmd, install.ps1   double-click install.cmd with the watch connected by cable
+  kakas-fr965.prg            Forerunner 965
+  kakas-venu2.prg            Venu 2
+  README.txt                 the steps, in Hebrew
+
+  -Sdk <folder>   the Connect IQ SDK (default: the newest one the SDK Manager installed)
+  -Key <file>     the developer key (default: %USERPROFILE%\.garmin\developer_key.der)
+
+Builds must have no warnings (see CLAUDE.md), so a warning stops it. Kept ASCII-only, like
+install.ps1; README.txt is written from README-installer.txt.
+#>
+param(
+    [string]$Sdk,
+    [string]$Key = (Join-Path $env:USERPROFILE '.garmin\developer_key.der')
+)
+
+$ErrorActionPreference = 'Stop'
+$garmin = Split-Path $PSScriptRoot -Parent
+
+if (-not $Sdk) {
+    $root = Join-Path $env:APPDATA 'Garmin\ConnectIQ\Sdks'
+    $Sdk = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $Sdk) { throw "No Connect IQ SDK under $root. Install one with the SDK Manager, or pass -Sdk." }
+}
+$monkeyc = Join-Path $Sdk 'bin\monkeyc.bat'
+if (-not (Test-Path -LiteralPath $monkeyc)) { throw "monkeyc not found: $monkeyc" }
+if (-not (Test-Path -LiteralPath $Key)) { throw "Developer key not found: $Key (pass -Key)." }
+
+$version = ([xml](Get-Content -LiteralPath (Join-Path $garmin 'manifest.xml') -Raw)).manifest.application.version
+$out = Join-Path $garmin 'dist'
+$stage = Join-Path $out "kakas-installer-$version"
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+# monkeyc leaves its intermediate files next to the output, so build elsewhere and copy the .prg.
+$build = Join-Path $out 'build'
+Push-Location $garmin
+try {
+    foreach ($device in 'fr965', 'venu2') {
+        Write-Host "Building $device ($version)..."
+        $prg = Join-Path $build "kakas-$device.prg"
+        $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -w 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0 -or $log -notmatch 'BUILD SUCCESSFUL') { Write-Host $log; throw "Build failed for $device." }
+        if ($log -match 'WARNING') { Write-Host $log; throw "Build for $device has warnings." }
+        Copy-Item -LiteralPath $prg -Destination $stage
+    }
+} finally {
+    Pop-Location
+    Remove-Item -LiteralPath $build -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1'), (Join-Path $PSScriptRoot 'install.cmd') -Destination $stage
+# UTF-8 with a byte-order mark, so Notepad shows the Hebrew.
+$readme = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README-installer.txt') -Raw -Encoding UTF8
+[System.IO.File]::WriteAllText((Join-Path $stage 'README.txt'), $readme.Replace('{version}', $version), (New-Object System.Text.UTF8Encoding $true))
+
+$zip = "$stage.zip"
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+Remove-Item -LiteralPath $stage -Recurse -Force
+Write-Host "Made $zip" -ForegroundColor Green
