@@ -68,10 +68,11 @@ const lite = await get('?lite=1');
 const liteText = await lite.text();
 console.log(`lite summary: ${liteText.length} bytes`);
 const l = JSON.parse(liteText);
-assert.ok(!l.msg && !l.ev2);
-// The lite list is the events not yet over, by the server's Israel time (full.upd, a moment ago).
+assert.ok(!l.msg && !l.ev2 && l.ev.length === 4, 'lite without next=1: the whole day, for watches up to 1.0.1');
+const n = await (await get('?lite=1&next=1')).json();
+// With next=1, the lite list is the events not yet over, by the server's Israel time (full.upd, a moment ago).
 const mins = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
-assert.deepEqual(l.ev.map((e) => e[0]), full.ev.filter((e) => mins(e[1]) > mins(full.upd)).map((e) => e[0]), 'lite: upcoming only');
+assert.deepEqual(n.ev.map((e) => e[0]), full.ev.filter((e) => mins(e[1]) > mins(full.upd)).map((e) => e[0]), 'lite: upcoming only');
 assert.equal((await fetch(`${BASE}/watch/summary`, { headers: { authorization: 'Bearer nope' } })).status, 401);
 
 // A second watch, from the same phone: one tap, no sign-in.

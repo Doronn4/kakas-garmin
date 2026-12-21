@@ -5,7 +5,9 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
 
 - `server/`: a Cloudflare Worker (TypeScript). It is an MCP connector for Claude (OAuth, `/mcp`) and
   the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user; it never writes.
-- `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 965 and the Venu 2. It has a glance
+- `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 245 Music, 265, 265S,
+  645 Music, 745, 945 and 965,
+  the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
   (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
   and a scrolling screen for each tile.
 
@@ -34,7 +36,10 @@ npx wrangler tail --format pretty   # live logs
 ```
 
 The local end-to-end tests run against a mock Supabase: see "בדיקה מקומית" in `server/README.md`
-(`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`). The
+(`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`,
+`test/many-users.mjs`). `many-users.mjs` signs in and pairs 60 users at once and checks each one
+gets only their own data, also while every account refreshes; in the mock, a refresh token
+starting `rt-u7-` belongs to user 7 ("User 7"). The
 mock's refresh tokens are single use, like the real ones, and `POST /__config?expires_in=60` makes
 every request refresh first. Pages also need a real browser check: the scripted tests send no
 `Origin` header.
@@ -75,8 +80,9 @@ Summary keys the watch reads (keep them short, since watch memory is small):
 - `day`: `YYYY-MM-DD`.
 - `upd`: `HH:MM`, Israel time.
 - `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, kind]`. `ev2` and the
-  location are in the full summary only. The lite `ev` is the next 12 events, without the ones
-  already over: the watch keeps those from the last full summary (`Store.keepPast`).
+  location are in the full summary only. With `next=1`, the lite `ev` is the next 12 events, without
+  the ones already over: the watch keeps those in `evs` (`Store.keepPast`). Watches up to 1.0.1 don't
+  send it, and get the day's first 12.
 - The kind is one letter from the site's category (`kind()` in `watch.ts`, and in `Direct.mc`):
   `a` academy, `t` team, `c` company, `b` breaks, `m` meals and prayers, `l` ל"ע, `r` routine,
   `''` general. The watch colours events by it, and "skip breaks" skips `b` and `m`.
@@ -106,7 +112,7 @@ the whole summary fails (it returned 502 once: `team` exists only on `team_sched
 
 - Java 17+, e.g. Eclipse Temurin JRE.
 - The Connect IQ SDK Manager (sign in with a Garmin account). Through it, install SDK 9.3.1 or newer
-  and the devices `fr965` and `venu2`.
+  and every device in `manifest.xml`.
 - VS Code with the Monkey C extension is optional.
 - A developer key, once and outside the repo:
 
@@ -121,24 +127,40 @@ openssl pkcs8 -topk8 -inform PEM -outform DER -in key.pem -out %USERPROFILE%\.ga
 cd garmin
 monkeyc -f monkey.jungle -d fr965 -o bin/kakas.prg -y <key.der> -w
 monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
+monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der> -w
+# and the same for each other id in manifest.xml
 ```
 
-- Builds must pass the default type check with no warnings.
+- Builds must pass the default type check with no warnings. The one exception: the Forerunner
+  645 Music has no glances, so its build notes that the `(:glance)` annotations and the glance
+  font's scope are ignored. `build-installer.ps1` lets exactly those through.
 - Simulator: start `<sdk>/bin/simulator.exe`, then run `monkeydo bin/kakas.prg fr965`. Use the same
-  `.prg` path and device id for the Venu 2.
+  `.prg` path and device id for the other watches.
 - In the simulator, Ctrl+M shows memory use. The glance limit is 64 KB, and it currently uses about
   11 KB.
 - `System.println` from the app did not show in monkeydo's output, but the background service's does
   (redirect monkeydo's stdout to a file). Otherwise, draw on the screen.
 - Install on a watch: connect it by USB and copy the `.prg` to `Internal Storage\GARMIN\Apps`. The
   watch shows up over MTP, not as a drive letter. It installs once unplugged.
-- Installer for people without the SDK: `garmin/tools/build-installer.ps1` builds both watches into
+- Installer for people without the SDK: `garmin/tools/build-installer.ps1` builds every watch into
   `garmin/dist/kakas-installer-<version>.zip` (git ignores `dist/`): `install.cmd` + `install.ps1`,
-  `kakas-fr965.prg`, `kakas-venu2.prg`, and `README.txt` (Hebrew, from `tools/README-installer.txt`).
+  `signin.cmd`, `server.txt` (`ServerUrl` from properties.xml), `kakas-<device>.prg` for each
+  watch, and `README.txt` (Hebrew, from `tools/README-installer.txt`).
   `install.ps1` waits for the watch over MTP (or a `GARMIN\Apps` drive), picks the `.prg` by the name
-  Windows shows ("Forerunner 965", "Venu 2"), and copies it as `kakas.prg`. A new device needs its
+  Windows shows ("Forerunner 965", "Venu 2", "vívoactive 5"; the accent is dropped before matching), and copies it as `kakas.prg`. A new device needs its
   entry in `$Models` there and a build in `build-installer.ps1`. Keep both scripts ASCII-only:
   Windows PowerShell 5.1 misreads other characters in a file without a byte-order mark.
+- The installer signs the watch in too, before it waits for the watch. It does the watch's part of
+  pairing (`/watch/pair/start`, opens the `/w?pair=` link in the PC's browser, polls
+  `/watch/pair/poll`), then writes the token into the app's settings file,
+  `GARMIN\Apps\SETTINGS\KAKAS.SET` (named after `kakas.prg`), as the hidden property `PairToken`.
+  `Store.token()` falls back to it, and `Store.takeInstalled()` moves it to Storage and clears it
+  when the app opens (the background may not write settings). `Settings-Bytes` in `install.ps1`
+  writes the `.SET` format; it matches the simulator's own file byte for byte. `-NoSignIn` skips
+  it, `-SignInOnly` (`signin.cmd`) writes only the settings file, `-NoBrowser` prints the link.
+  Unverified on a real watch: that it reads a `.SET` copied over USB. The simulator does
+  (`%TEMP%\com.garmin.connectiq\GARMIN\APPS\SETTINGS`); it needs "Use Device HTTPS Requirements"
+  off to reach a local `http` server.
 
 ### Two builds: server (default) and direct
 
@@ -167,12 +189,13 @@ monkeyc -f monkey.jungle -d venu2 -o bin/kakas-venu2.prg -y <key.der> -w
 
 - `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary,
   then runs `Alerts`.
-- `Alerts.mc` (glance and background scope): alerts before events and the morning brief, as
-  `Background.requestApplicationWake` (the watch buzzes and offers to open the app). It also sets the
+- `Alerts.mc` (background scope: the glance has no memory for the day's events): alerts before
+  events and the morning brief, as `Background.requestApplicationWake` (the watch buzzes and offers to open the app). It also sets the
   next background run: just before the next alert, else in 15 minutes, never sooner than 5 minutes
   after the last run (the system throws otherwise). With alerts and the brief both off, it is the
-  plain 15-minute `Duration` as before. The settings (`sAlert`, `sSkip`, `sBrief` in Storage) are in
-  the menu's "הגדרות" (`HebMenu.prefs`).
+  plain 15-minute `Duration` as before. It reads the day's events from `evs`, not
+  the full summary, and its text has no Hebrew, since the wake prompt is built-in UI. The settings
+  (`sAlert`, `sSkip`, `sBrief` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
 - `Timeline.mc`: the day as coloured blocks on an hour scale, from the menu's "ציר זמן".
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   glance's texts (`nextLine`, `countsLine`, `counts`, `isOver`, `old`).
@@ -213,17 +236,41 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
 - **Watchdog:** the Venu 2 is slower, and building a screen can trip the watchdog ("Code Executed
   Too Long"). Keep per-character work small, and use `Rtl.split(..., max)` to stop once enough
   lines are wrapped.
-- **Screen sizes:** lay things out for 454 px and scale by `screen / 454` (the Venu 2 is 416 px).
+- **Screen sizes:** lay things out for 454 px and scale by `screen / 454` (416 px: the Venu 2
+  and FR 265; 390 px: the vívoactive 5 and 6, FR 70, 165, 170; 360 px: the Venu 2S and FR 265S).
+  The Venu Sq 2 is a 320x360 rectangle: check `screenShape` wherever the round edge is kept
+  clear (the home tiles, the section's card width, the glance's right edge).
+- **The older Forerunners** (245 Music, 645 Music, 745, 945, 945 LTE: 240 px, Connect IQ 3.2
+  and 3.3, hence `minApiLevel` 3.2.0):
+  - Fonts: half-size ones in `resources-small/` (`monkey.jungle` adds it for them). Section
+    sizes scale with the text font's height (`px()` in `SectionView`); anything new laid out in
+    pixels should too.
+  - Colours: 64 (each channel 00, 55, AA or FF), so dark greys turn black. The card colours are
+    in `Palette.mc` in two versions, picked by `excludeAnnotations` in `monkey.jungle`.
+  - The 645 Music has no glances: it is an old-style widget, which opens on the home screen.
+  - Memory: the glance and the background have 32 KB and 64 KB. Neither loads the full summary:
+    the background saves its lite one as `lite`, both saves write the glance's small copy `gl`,
+    and `Store.summary()` merges `lite` into `sum` for the app.
+    `evs` is the whole day's events, for the app and `Alerts`; `gl` has only the
+    next 12, trimmed: the 745's glance has about 4 KB left for data.
+  - No touchscreen: START opens a cut message (`SectionView.press()`).
+  - The 245 and 55 have only 64 KB for the whole app: the code and fonts alone take 54 KB, so
+    they are not supported yet. The Forerunner 45 runs no apps.
+  Fonts don't scale: size anything that holds text from the text (`Ui.badge` grows to fit).
   Keep text inside the round edge; the usable width at a given height is
   `2 * sqrt(r^2 - dy^2)`.
-- **Launcher icons:** the 965 wants 65x65 (`resources/`), and the Venu 2 wants 70x70
-  (`resources-venu2/`).
+- **Launcher icons:** the 965 wants 65x65 (`resources/`), the Venu 2 70x70
+  (`resources-venu2/`), the vívoactive 5 56x56 (`resources-vivoactive5/`). The others share
+  `resources-icon<size>/` (40, 54, 60, 61), each listed in `monkey.jungle`. The size is `launcherIcon` in the
+  device's `compiler.json`.
 - **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`.
 
 ### Adding a device
 
-1. Add it to `manifest.xml`, plus a `resources-<id>/` folder if its icon size differs.
-2. Add its glance position in `Glance.right()`.
+1. Add it to `manifest.xml`, and its icon: a `resources-icon<size>/` line in `monkey.jungle`
+   (make the folder if no device has that size yet).
+2. Add its glance position in `Glance.right()`. Two devices with the same screen size are told
+   apart by the glance's width (the vívoactive 5 and 6; the FR 165 and the FR 70/170).
 3. Build with no warnings, then check the glance, home screen, sections and pairing in the
    simulator.
 4. Add it to the installer: its name pattern and file in `$Models` in `tools/install.ps1`, and its

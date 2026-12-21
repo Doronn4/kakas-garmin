@@ -7,8 +7,12 @@ import Toybox.System;
 import Toybox.WatchUi;
 
 class SectionView extends WatchUi.View {
+    // Sizes below are for the text font of the big watches (HebS, 45 px high) and scale with
+    // the one in use (the 240 px watches have a smaller one): see px().
     private const TIME_W = 96;   // the chip column at the right of a card, for a time
     private const COUNT_W = 58;  // and for a count
+    private var _fh = 45;        // the text font's height
+    private var _lh = 59;        // the title font's
 
     private var _sec as Number;
     private var _column = 300;   // card width, centred on the round screen (454 px)
@@ -28,8 +32,11 @@ class SectionView extends WatchUi.View {
     function initialize(sec as Number) {
         View.initialize();
         _sec = sec;
-        var sw = System.getDeviceSettings().screenWidth;
-        _column = sw * 300 / 454;
+        var ds = System.getDeviceSettings();
+        var sw = ds.screenWidth;
+        // A rectangle (the Venu Sq 2) is as wide at the top as in the middle: the cards can
+        // take all of it but the margins and the scroll arc.
+        _column = ds.screenShape == System.SCREEN_SHAPE_RECTANGLE ? sw * 17 / 20 : sw * 300 / 454;
         _pad = sw * 14 / 454;
     }
 
@@ -71,18 +78,42 @@ class SectionView extends WatchUi.View {
         for (var i = 0; i < _hits.size(); i++) {
             var hit = (_hits as Array)[i] as Array;
             if (row >= (hit[0] as Number) && row < (hit[1] as Number)) {
-                var k = hit[2] as Number;
-                if (_open.hasKey(k)) {
-                    _open.remove(k);
-                } else {
-                    _open.put(k, true);
-                }
-                _rows = null;
-                WatchUi.requestUpdate();
+                toggle(hit[2] as Number);
                 return true;
             }
         }
         return false;
+    }
+
+    // START on a watch with no touchscreen (the older Forerunners): opens, or closes, the
+    // first message on the screen that is cut.
+    function press() as Boolean {
+        if (_rows == null || _hits.size() == 0) {
+            return false;
+        }
+        var tops = [0] as Array<Number>;
+        for (var i = 0; i < _rows.size(); i++) {
+            tops.add(tops[i] + (((_rows as Array)[i] as Array)[4] as Number));
+        }
+        var band = _bottom - _top;
+        for (var i = 0; i < _hits.size(); i++) {
+            var hit = (_hits as Array)[i] as Array;
+            if (tops[hit[1] as Number] > _offset && tops[hit[0] as Number] < _offset + band) {
+                toggle(hit[2] as Number);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function toggle(k as Number) as Void {
+        if (_open.hasKey(k)) {
+            _open.remove(k);
+        } else {
+            _open.put(k, true);
+        }
+        _rows = null;
+        WatchUi.requestUpdate();
     }
 
     // ---------- drawing ----------
@@ -90,7 +121,8 @@ class SectionView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         var size = dc.getHeight();
         _top = size * 56 / 454;
-        _bottom = size - _top;
+        _bottom = System.getDeviceSettings().screenShape == System.SCREEN_SHAPE_RECTANGLE
+            ? size - size * 16 / 454 : size - _top;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         if (_rows == null || _ver != Ui.version) {
@@ -119,11 +151,11 @@ class SectionView extends WatchUi.View {
             var b = ys[c[1] as Number];
             if (b > _top && a < _bottom) {
                 dc.setColor(c[2] as Number, Graphics.COLOR_TRANSPARENT);
-                dc.fillRoundedRectangle(x0, a, _column, b - a, 18);
+                dc.fillRoundedRectangle(x0, a, _column, b - a, px(18));
                 if (c.size() > 3 && c[3] != null) {
                     // An event's kind, as a stripe at the card's right edge.
                     dc.setColor(c[3] as Number, Graphics.COLOR_TRANSPARENT);
-                    dc.fillRoundedRectangle(x0 + _column - _pad * 6 / 10, a + 14, _pad * 4 / 10, b - a - 28, 3);
+                    dc.fillRoundedRectangle(x0 + _column - _pad * 6 / 10, a + px(14), _pad * 4 / 10, b - a - 2 * px(14), 3);
                 }
             }
         }
@@ -137,12 +169,12 @@ class SectionView extends WatchUi.View {
             var mid = y + h / 2;
             if (r[6] != null) {
                 // The chip: a time or a count, on a rounded pill at the card's right.
-                var cw = dc.getTextWidthInPixels(r[6] as String, Ui.fs) + 20;
-                if (cw > TIME_W - 8) {
-                    cw = TIME_W - 8;
+                var cw = dc.getTextWidthInPixels(r[6] as String, Ui.fs) + px(20);
+                if (cw > px(TIME_W - 8)) {
+                    cw = px(TIME_W - 8);
                 }
                 dc.setColor(r[7] as Number, Graphics.COLOR_TRANSPARENT);
-                dc.fillRoundedRectangle(right - cw, mid - 17, cw, 34, 17);
+                dc.fillRoundedRectangle(right - cw, mid - px(17), cw, px(34), px(17));
                 dc.setColor(r[8] as Number, Graphics.COLOR_TRANSPARENT);
                 dc.drawText(right - cw / 2, mid, Ui.fs, r[6] as String, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
             }
@@ -185,6 +217,8 @@ class SectionView extends WatchUi.View {
         _rows = [];
         _cards = [];
         _hits = [];
+        _fh = dc.getFontHeight(Ui.fs);
+        _lh = dc.getFontHeight(Ui.fl);
         var sum = Store.summary();
         var titles = ["היום", "לטיפול", "הודעות"];
         var title = titles[_sec] as String;
@@ -231,7 +265,7 @@ class SectionView extends WatchUi.View {
             add(dc, text, Ui.fs, Graphics.COLOR_DK_GRAY, Graphics.TEXT_JUSTIFY_CENTER, 0);
             space(8);
         }
-        var wide = _column - 2 * _pad - TIME_W;
+        var wide = _column - 2 * _pad - px(TIME_W);
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             if (live && Store.isOver(e, now)) {
@@ -244,8 +278,8 @@ class SectionView extends WatchUi.View {
             space(10);
             var lines = Rtl.wrap(dc, e[2] as String, Ui.fs, wide);
             for (var j = 0; j < lines.size(); j++) {
-                _rows.add([lines[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, 38, TIME_W,
-                    j == 0 ? e[0] : null, isNow ? Ui.NOW : Ui.CHIP, isNow ? Graphics.COLOR_BLACK : Graphics.COLOR_WHITE]);
+                _rows.add([lines[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, px(38), px(TIME_W),
+                    j == 0 ? e[0] : null, isNow ? Ui.NOW : Palette.CHIP, isNow ? Graphics.COLOR_BLACK : Graphics.COLOR_WHITE]);
             }
             // A no-break space (U+00A0) keeps "עד" with its time.
             var nb = (0xA0 as Number).toChar().toString();
@@ -260,11 +294,11 @@ class SectionView extends WatchUi.View {
             if (more.length() > 0) {
                 var sub = Rtl.wrap(dc, more, Ui.fs, _column - 2 * _pad);
                 for (var j = 0; j < sub.size(); j++) {
-                    _rows.add([sub[j], Ui.fs, isNow ? Ui.NOW : Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_RIGHT, 34, 0, null, 0, 0]);
+                    _rows.add([sub[j], Ui.fs, isNow ? Ui.NOW : Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_RIGHT, px(34), 0, null, 0, 0]);
                 }
             }
             space(10);
-            _cards.add([first, _rows.size(), isNow ? Ui.CARD_NOW : Ui.CARD, e.size() > 4 ? Ui.kindColor(e) : null]);
+            _cards.add([first, _rows.size(), isNow ? Palette.CARD_NOW : Palette.CARD, e.size() > 4 ? Ui.kindColor(e) : null]);
             space(10);
         }
     }
@@ -289,9 +323,9 @@ class SectionView extends WatchUi.View {
             any = true;
             var first = _rows.size();
             space(10);
-            var head = Rtl.wrap(dc, kd[0] as String, Ui.fs, wide - COUNT_W);
+            var head = Rtl.wrap(dc, kd[0] as String, Ui.fs, wide - px(COUNT_W));
             for (var j = 0; j < head.size(); j++) {
-                _rows.add([head[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, 40, COUNT_W,
+                _rows.add([head[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, px(40), px(COUNT_W),
                     j == 0 ? n.toString() : null, Ui.ACCENT, Graphics.COLOR_BLACK]);
             }
             if (kd[2] != null) {
@@ -303,7 +337,7 @@ class SectionView extends WatchUi.View {
                 }
             }
             space(10);
-            _cards.add([first, _rows.size(), Ui.CARD]);
+            _cards.add([first, _rows.size(), Palette.CARD]);
             space(10);
         }
         if (!any) {
@@ -321,6 +355,7 @@ class SectionView extends WatchUi.View {
         }
         var wide = _column - 2 * _pad;
         var right = Graphics.TEXT_JUSTIFY_RIGHT;
+        var touch = System.getDeviceSettings().isTouchScreen;
         for (var i = 0; i < msgs.size(); i++) {
             var m = msgs[i] as Array;
             var first = _rows.size();
@@ -334,22 +369,22 @@ class SectionView extends WatchUi.View {
             if (lines.size() <= 3 || opened) {
                 add(dc, body, Ui.fs, Graphics.COLOR_WHITE, right, 0);
                 if (lines.size() > 3) {
-                    add(dc, "הקישו לסגירה", Ui.fs, Graphics.COLOR_DK_GRAY, right, 0);
+                    add(dc, touch ? "הקישו לסגירה" : "START לסגירה", Ui.fs, Graphics.COLOR_DK_GRAY, right, 0);
                 }
             } else {
                 var heb = Rtl.hasHeb(body);
                 for (var j = 0; j < 2; j++) {
-                    _rows.add([heb ? Rtl.line(lines[j]) : lines[j], Ui.fs, Graphics.COLOR_WHITE, right, 38, 0, null, 0, 0]);
+                    _rows.add([heb ? Rtl.line(lines[j]) : lines[j], Ui.fs, Graphics.COLOR_WHITE, right, px(38), 0, null, 0, 0]);
                 }
                 // The third line ends in "…": there is more (a fourth line at least).
-                _rows.add([Rtl.cut(dc, lines[2] + " " + lines[3], Ui.fs, wide), Ui.fs, Graphics.COLOR_WHITE, right, 38, 0, null, 0, 0]);
-                add(dc, "הקישו להמשך", Ui.fs, Graphics.COLOR_DK_GRAY, right, 0);
+                _rows.add([Rtl.cut(dc, lines[2] + " " + lines[3], Ui.fs, wide), Ui.fs, Graphics.COLOR_WHITE, right, px(38), 0, null, 0, 0]);
+                add(dc, touch ? "הקישו להמשך" : "START להמשך", Ui.fs, Graphics.COLOR_DK_GRAY, right, 0);
             }
             space(10);
             if (lines.size() > 3) {
                 _hits.add([first, _rows.size(), i]);
             }
-            _cards.add([first, _rows.size(), Ui.CARD]);
+            _cards.add([first, _rows.size(), Palette.CARD]);
             space(10);
         }
     }
@@ -366,7 +401,7 @@ class SectionView extends WatchUi.View {
 
     // `text` wrapped to the card's width (less `inset`), one row per line.
     private function add(dc as Dc, text as String, font, color as Number, just as Number, inset as Number) as Void {
-        var h = font == Ui.fl ? 52 : 38;
+        var h = font == Ui.fl ? 52 * _lh / 59 : px(38);
         var lines = Rtl.wrap(dc, text, font, _column - 2 * _pad - inset);
         for (var i = 0; i < lines.size(); i++) {
             _rows.add([lines[i], font, color, just, h, inset, null, 0, 0]);
@@ -374,7 +409,12 @@ class SectionView extends WatchUi.View {
     }
 
     private function space(h as Number) as Void {
-        _rows.add(["", Ui.fs, Graphics.COLOR_BLACK, Graphics.TEXT_JUSTIFY_CENTER, h, 0, null, 0, 0]);
+        _rows.add(["", Ui.fs, Graphics.COLOR_BLACK, Graphics.TEXT_JUSTIFY_CENTER, px(h), 0, null, 0, 0]);
+    }
+
+    // A size laid out for the big watches' text font, for the font in use.
+    private function px(n as Number) as Number {
+        return n * _fh / 45;
     }
 }
 
@@ -410,7 +450,9 @@ class SectionDelegate extends WatchUi.BehaviorDelegate {
 
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
         if (evt.getKey() == WatchUi.KEY_ENTER) {
-            _main.refresh();
+            if (System.getDeviceSettings().isTouchScreen || !_view.press()) {
+                _main.refresh();
+            }
             return true;
         }
         return false;

@@ -19,10 +19,6 @@ module Ui {
     const ACCENT = 0x4FA3FF;
     const NOW = 0x5BD67A;
     const WARN = 0xFF8A65;
-    const CARD = 0x1C1C1C;
-    const CARD_NOW = 0x10301C;
-    const CARD_FOCUS = 0x173452;
-    const CHIP = 0x333333;
 
     var fs = null;       // Hebrew fonts: small, large, extra large
     var fl = null;
@@ -75,10 +71,14 @@ module Ui {
 
     // A count in a filled circle.
     function badge(dc as Dc, x as Number, y as Number, r as Number, n as Number, fill as Number) as Void {
+        var s = n > 99 ? "99" : n.toString();
+        // The font does not shrink with the screen: on a small one (390 px) two digits are
+        // wider than the circle, so the circle grows to fit them.
+        var fit = (dc.getTextWidthInPixels(s, fs) + 8) / 2;
         dc.setColor(fill, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(x, y, r);
+        dc.fillCircle(x, y, fit > r ? fit : r);
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, y, fs, n > 99 ? "99" : n.toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(x, y, fs, s, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
 
@@ -153,8 +153,8 @@ class MainView extends WatchUi.View {
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         _busy = false;
         if (code == 200 && data instanceof Dictionary) {
-            Store.save(data);
-            Store.schedule();
+            Store.save(data, false);
+            Alerts.scheduleNext();
             _status = null;
         } else if (code == 401) {
             Store.setToken(null);
@@ -172,7 +172,7 @@ class MainView extends WatchUi.View {
         _busy = false;
         _direct = null;
         _status = err;
-        Store.schedule();
+        Alerts.scheduleNext();
         Ui.version++;
         WatchUi.requestUpdate();
     }
@@ -234,7 +234,7 @@ class MainView extends WatchUi.View {
             stopTimer();
             _pair = null;
             Store.setToken(data.get("token") as String);
-            Store.schedule();
+            Alerts.scheduleNext();
             if (Attention has :vibrate) {
                 Attention.vibrate([new Attention.VibeProfile(60, 250)]);
             }
@@ -418,16 +418,18 @@ class MainView extends WatchUi.View {
             ["הודעות", msg, Graphics.COLOR_LT_GRAY, msgs.size(), 2]
         ];
 
-        // Three tiles, each as wide as the round screen allows at its far edge.
+        // Three tiles, each as wide as the round screen allows at its far edge. A rectangle
+        // (the Venu Sq 2) has no edge to keep clear of.
         var th = k * 80 / 454;
         var gap = k * 9 / 454;
         var top = k * 116 / 454;
         var rad = cx;
+        var round = System.getDeviceSettings().screenShape != System.SCREEN_SHAPE_RECTANGLE;
         for (var i = 0; i < 3; i++) {
             var t = tiles[i] as Array;
             var y0 = top + i * (th + gap);
             var y1 = y0 + th;
-            var d = (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
+            var d = !round ? 0 : (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
             var half = Math.sqrt(rad * rad - d * d).toNumber() - k * 14 / 454;
             if (half > k * 178 / 454) {
                 half = k * 178 / 454;
@@ -436,7 +438,7 @@ class MainView extends WatchUi.View {
             var x1 = cx + half;
             _tiles.add([y0, y1]);
             var focused = i == _focus;
-            dc.setColor(focused ? Ui.CARD_FOCUS : Ui.CARD, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(focused ? Palette.CARD_FOCUS : Palette.CARD, Graphics.COLOR_TRANSPARENT);
             dc.fillRoundedRectangle(x0, y0, x1 - x0, th, th / 4);
             if (focused) {
                 dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
@@ -509,7 +511,7 @@ class MainView extends WatchUi.View {
         // The code on a dark card: the page shows it too, to check it is this watch.
         var code = _pair.get("user_code") instanceof String ? _pair.get("user_code") as String : "";
         var cw = dc.getTextWidthInPixels(code, Ui.fxl) + k * 40 / 454;
-        dc.setColor(Ui.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(Palette.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
         dc.fillRoundedRectangle(cx - cw / 2, k * 205 / 454, cw, k * 66 / 454, k * 16 / 454);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, k * 238 / 454, Ui.fxl, code, c);
@@ -682,7 +684,7 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
                 s.setValue("sBrief", !Store.briefOn());
                 focus = 2;
             }
-            Store.schedule();
+            Alerts.scheduleNext();
             Ui.version++;
             WatchUi.switchToView(HebMenu.prefs(focus), new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_IMMEDIATE);
         } else if (id == :unpair) {

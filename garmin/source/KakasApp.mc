@@ -25,7 +25,8 @@ class KakasApp extends Application.AppBase {
 
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
     function getInitialView() as [Views] or [Views, InputDelegates] {
-        Store.schedule();
+        Store.takeInstalled();
+        Alerts.scheduleNext();
         var view = new MainView();
         return [view, new MainDelegate(view)];
     }
@@ -60,7 +61,7 @@ class KakasService extends System.ServiceDelegate {
 
     function onTemporalEvent() as Void {
         // A next run is set before anything else, so a failed fetch does not stop the runs.
-        Store.schedule();
+        Alerts.scheduleNext();
         if (Mode.DIRECT) {
             // The direct build reads kakas.org itself (Direct.mc), today only.
             // Simulator test builds fetch everything here, so the full fetch shows in the log.
@@ -75,7 +76,7 @@ class KakasService extends System.ServiceDelegate {
         }
         Communications.makeWebRequest(
             Store.server() + "/watch/summary",
-            { "lite" => "1" },
+            { "lite" => "1", "next" => "1" },
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
                 :headers => { "Authorization" => "Bearer " + t },
@@ -95,7 +96,7 @@ class KakasService extends System.ServiceDelegate {
 
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         if (code == 200 && data instanceof Dictionary) {
-            Store.save(data);
+            Store.save(data, true);
         } else if (code == 401) {
             Store.setToken(null); // unpaired on the server, or the site session ended
         }

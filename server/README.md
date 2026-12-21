@@ -67,6 +67,7 @@ node test/mock-supabase.mjs &                                    # Supabase מד
 (cd test && npx wrangler dev -c wrangler.test.jsonc --port 8787) &
 node test/e2e.mjs        # Claude: התחברות דרך הסימנייה, אישור, כל הכלים, חידושים בעומס, ניתוק
 node test/watch-e2e.mjs  # שעון: קישור לטלפון, התחברות, צימוד, תקציר, שעון שני בלחיצה, ניתוק
+node test/many-users.mjs # 60 משתמשים בבת אחת (USERS=n): כל אחד מקבל רק את הנתונים שלו, גם כשכולם מתחדשים יחד
 # כפתור Google: להריץ את wrangler dev עם --var GOOGLE_SIGN_IN:on, ואז MODE=google node test/e2e.mjs
 ```
 

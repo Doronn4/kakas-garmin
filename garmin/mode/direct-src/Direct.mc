@@ -79,7 +79,7 @@ class Direct {
             Application.Storage.deleteValue("access");
             Application.Storage.deleteValue("rtDead");
             Application.Storage.deleteValue("rtLock");
-            Application.Storage.deleteValue("sum");      // nothing from an earlier login
+            Store.forget();                              // nothing from an earlier login
             Application.Storage.deleteValue("scope");
         }
         if (Application.Storage.getValue("rtDead") == true) {
@@ -843,7 +843,7 @@ class Direct {
 
     private function finish(err as String?) as Void {
         if (err == null) {
-            Store.save(_out);
+            Store.save(_out, _lite);
         }
         System.println(Store.today() + " " + hhmm(Store.nowMinutes()) + " direct " + (_lite ? "lite " : "") + (err == null ? "ok" : "ERR " + err) +
             " | ev " + Store.list(_out, "ev").size() + " ev2 " + Store.list(_out, "ev2").size() + " msg " + Store.list(_out, "msg").size() +

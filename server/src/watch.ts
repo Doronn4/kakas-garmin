@@ -195,7 +195,7 @@ function eventsFor(date: string, company: Row[], team: Row[], array: Row[], pers
     .sort((a: Row, b: Row) => String(a.time_start ?? '').localeCompare(String(b.time_start ?? '')));
 }
 
-export async function buildSummary(rest: Rest, userId: string, lite: boolean): Promise<Row> {
+export async function buildSummary(rest: Rest, userId: string, lite: boolean, next = false): Promise<Row> {
   const ctx = new UserContext(rest, userId);
   const [r, me, companyId] = [await ctx.rest(), await ctx.me(), await ctx.companyId()];
   const today = todayInIsrael();
@@ -273,13 +273,14 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean): P
   const now = Date.now();
   const openForms = forms.filter((f) => !answered.has(f.id) && (!f.closes_at || new Date(f.closes_at).getTime() > now));
 
-  // The lite (background) list is the next 12 events, not the day's first 12: the watch's alerts
-  // and its glance need what is still to come. The watch keeps the past ones from the full summary.
+  // With `next`, the lite (background) list is the next 12 events, not the day's first 12: the
+  // watch's alerts and its glance need what is still to come. Only a watch that keeps the past
+  // ones itself asks for it: up to 1.0.1 the lite list replaces the watch's whole day.
   const upd = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
   const nowMin = minutesOf(upd);
   const ev = (date: string) =>
     eventsFor(date, company, team, array, personal)
-      .filter((e: Row) => !lite || !isOver(e, nowMin))
+      .filter((e: Row) => !(lite && next) || !isOver(e, nowMin))
       .slice(0, lite ? 12 : 30)
       .map((e: Row) => [hhmm(e.time_start), hhmm(e.time_end), oneLine(e.title, 48), lite ? '' : oneLine(e.location, 32), kind(e.category)]);
   const tasks = pending
@@ -322,8 +323,9 @@ export async function summary(env: WatchEnv, req: Request): Promise<Response> {
   const session = await sessionFor(env, token);
   if (!session) return json({ error: 'unpaired' }, 401);
   try {
-    const lite = new URL(req.url).searchParams.get('lite') === '1';
-    return json(await buildSummary(new Rest(cfg(env), session.access), session.userId, lite));
+    const q = new URL(req.url).searchParams;
+    const lite = q.get('lite') === '1';
+    return json(await buildSummary(new Rest(cfg(env), session.access), session.userId, lite, q.get('next') === '1'));
   } catch (e) {
     if (e instanceof RestError) {
       console.error('watch summary:', e.status, e.message);

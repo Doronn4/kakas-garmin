@@ -35,60 +35,169 @@ module Store {
 
     function token() as String? {
         var t = Application.Storage.getValue("token");
-        return t instanceof String ? t : null;
+        if (t instanceof String) { return t; }
+        // One from the cable installer that the app has not opened to take yet (the glance and
+        // the background run before it does).
+        var p = Application.Properties.getValue("PairToken");
+        return p instanceof String && p.length() > 0 ? p : null;
+    }
+
+    // The cable installer signs a watch in by writing a token into the app's settings file.
+    // Opening the app moves it to Storage, replacing any older pairing, and clears the
+    // setting so the token is not left where the USB cable can read it. Not from the
+    // background: it may not write settings.
+    function takeInstalled() as Void {
+        var p = Application.Properties.getValue("PairToken");
+        if (p instanceof String && p.length() > 0) {
+            Application.Storage.setValue("token", p);
+            forget(); // it may be another account's
+            Application.Properties.setValue("PairToken", "");
+        }
     }
 
     function setToken(t as String?) as Void {
         if (t == null) {
             Application.Storage.deleteValue("token");
-            Application.Storage.deleteValue("sum");
+            forget();
         } else {
             Application.Storage.setValue("token", t);
         }
     }
 
-    function summary() as Dictionary? {
-        var s = Application.Storage.getValue("sum");
-        return s instanceof Dictionary ? s : null;
+    // The summary is kept in parts, because the glance and the background have only
+    // 32 KB on the older watches (Forerunner 245 Music, 745, 945) and a full summary does not
+    // fit there: "sum" is the app's last full summary, "lite" the background's since then
+    // (today only, no lists), and "gl" the little the glance shows. "evs" is the whole day's
+    // events, since the lite summary has only those still to come.
+    function forget() as Void {
+        Application.Storage.deleteValue("sum");
+        Application.Storage.deleteValue("lite");
+        Application.Storage.deleteValue("gl");
+        Application.Storage.deleteValue("evs");
     }
 
-    // A summary from the server. The background's is "lite" (today only, no lists):
-    // on the same day it updates the full one instead of replacing it.
-    function save(d as Dictionary) as Void {
-        var cur = summary();
-        var day = d.get("day");
-        if (cur != null && day != null && day.equals(cur.get("day"))) {
-            if (d.get("ev2") == null) {
-                d.put("ev", keepPast(list(cur, "ev"), list(d, "ev")));
+    // The app's view: the full summary, updated by the background's lite one of the same day.
+    // A lite one from a later day replaces it, as a full one would.
+    function summary() as Dictionary? {
+        var s = Application.Storage.getValue("sum");
+        var l = Application.Storage.getValue("lite");
+        if (!(l instanceof Dictionary)) {
+            return s instanceof Dictionary ? s : null;
+        }
+        var a = Application.Storage.getValue("evs");
+        if (a instanceof Dictionary && sameDay(a, l)) {
+            l.put("ev", list(a, "ev"));
+        }
+        if (!(s instanceof Dictionary) || !sameDay(s, l)) {
+            return l;
+        }
+        // The locations are only in the full one.
+        var full = list(s, "ev");
+        var ev = list(l, "ev");
+        for (var i = 0; i < ev.size(); i++) {
+            var e = ev[i] as Array;
+            var j = find(full, e);
+            if (j >= 0 && e.size() > 3 && (full[j] as Array).size() > 3) {
+                e[3] = (full[j] as Array)[3];
             }
-            var keys = d.keys();
-            for (var i = 0; i < keys.size(); i++) {
-                cur.put(keys[i], d.get(keys[i]));
-            }
-            Application.Storage.setValue("sum", cur);
+        }
+        var keys = l.keys();
+        for (var i = 0; i < keys.size(); i++) {
+            s.put(keys[i], l.get(keys[i]));
+        }
+        return s;
+    }
+
+    // What the glance reads: its own small copy. A watch that updated the app has none until
+    // the next fetch: until then it shows the full summary if there is memory for it, or
+    // "waiting for data".
+    function glance() as Dictionary? {
+        var g = Application.Storage.getValue("gl");
+        if (g instanceof Dictionary) {
+            return g;
+        }
+        return System.getSystemStats().freeMemory > 48000 ? summary() : null;
+    }
+
+    // A summary from the server. Neither save loads the full one: the background could not.
+    function save(d as Dictionary, lite as Boolean) as Void {
+        var ev = list(d, "ev");
+        var all = [] as Array;
+        for (var i = 0; i < ev.size(); i++) {
+            var e = ev[i] as Array;
+            all.add([e[0], e[1], e[2], "", e.size() > 4 ? e[4] : ""]);
+        }
+        var a = Application.Storage.getValue("evs");
+        if (lite && a instanceof Dictionary && sameDay(a, d)) {
+            all = keepPast(list(a, "ev"), all);
+        }
+        Application.Storage.setValue("evs", { "day" => d.get("day"), "ev" => all } as Dictionary<String, Application.PropertyValueType>);
+        var prev = Application.Storage.getValue("gl");
+        Application.Storage.setValue("gl", glanceOf(d, prev instanceof Dictionary ? prev : null, all));
+        if (lite) {
+            Application.Storage.setValue("lite", d);
         } else {
             Application.Storage.setValue("sum", d);
+            Application.Storage.deleteValue("lite");
         }
     }
 
-    // The lite list is the events still to come: the ones already over stay from the full
-    // summary, and so do the locations (the lite list has none).
+    // The glance's keys, and the next 12 events as [start, end, title], with the kind only for a
+    // break or a meal. The glance has about 4 KB for all of it on the older watches, and
+    // shows one line, so a title is cut to 32 characters. A lite summary lacks some
+    // counts (feedback, "mb"): those stay as the last full one had them that day.
+    function glanceOf(d as Dictionary, prev as Dictionary?, all as Array) as Dictionary {
+        var g = {} as Dictionary<String, Object>;
+        var keys = ["day", "upd", "inq", "lt", "dt", "mb", "pl", "fm"];
+        var same = prev != null && sameDay(prev, d);
+        for (var i = 0; i < keys.size(); i++) {
+            var v = d.get(keys[i]);
+            if (v == null && same) {
+                v = (prev as Dictionary).get(keys[i]);
+            }
+            if (v != null) {
+                g.put(keys[i], v as Object);
+            }
+        }
+        var now = nowMinutes();
+        var out = [] as Array;
+        for (var i = 0; i < all.size() && out.size() < 12; i++) {
+            var e = all[i] as Array;
+            if (!isOver(e, now)) {
+                var title = e[2] as String;
+                if (title.length() > 32) {
+                    title = title.substring(0, 32) as String;
+                }
+                out.add(filler(e) ? [e[0], e[1], title, "", e[4]] : [e[0], e[1], title]);
+            }
+        }
+        g.put("ev", out);
+        return g;
+    }
+
+    function sameDay(a as Dictionary, b as Dictionary) as Boolean {
+        var day = a.get("day");
+        return day != null && day.equals(b.get("day"));
+    }
+
+    // The lite list is the events still to come: the ones already over stay from `old`, in their
+    // place by start time (both lists are sorted by it).
     function keepPast(old as Array, fresh as Array) as Array {
         var now = nowMinutes();
         var out = [] as Array;
-        for (var i = 0; i < old.size(); i++) {
-            var o = old[i] as Array;
-            if (isOver(o, now) && find(fresh, o) < 0) {
-                out.add(o);
+        var j = 0;
+        for (var i = 0; i <= fresh.size(); i++) {
+            var f = i < fresh.size() ? fresh[i] as Array : null;
+            while (j < old.size() && (f == null || minutes((old[j] as Array)[0]) <= minutes(f[0]))) {
+                var o = old[j] as Array;
+                if (isOver(o, now) && find(fresh, o) < 0) {
+                    out.add(o);
+                }
+                j++;
             }
-        }
-        for (var i = 0; i < fresh.size(); i++) {
-            var f = fresh[i] as Array;
-            var j = find(old, f);
-            if (j >= 0 && f.size() > 3 && (old[j] as Array).size() > 3) {
-                f[3] = (old[j] as Array)[3];
+            if (f != null) {
+                out.add(f);
             }
-            out.add(f);
         }
         return out;
     }
@@ -104,11 +213,11 @@ module Store {
         return -1;
     }
 
-    // The next background run: just before an alert or the morning brief when they are on,
-    // else every 15 minutes (see Alerts).
+    // From the glance, which has no memory for the day's events: only makes sure that a
+    // background run is set. The background and the app set the exact times (Alerts.scheduleNext).
     function schedule() as Void {
-        if (linked()) {
-            Alerts.scheduleNext();
+        if (linked() && Background.getTemporalEventRegisteredTime() == null) {
+            Background.registerForTemporalEvent(new Time.Duration(REFRESH_SECONDS));
         }
     }
 
