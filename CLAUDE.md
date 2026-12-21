@@ -6,7 +6,7 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
 - `server/`: a Cloudflare Worker (TypeScript). It is an MCP connector for Claude (OAuth, `/mcp`) and
   the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user; it never writes.
 - `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 245 Music, 265, 265S,
-  745, 945 and 965,
+  645 Music, 745, 945 and 965,
   the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
   (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
   and a scrolling screen for each tile.
@@ -126,7 +126,9 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 # and the same for each other id in manifest.xml
 ```
 
-- Builds must pass the default type check with no warnings.
+- Builds must pass the default type check with no warnings. The one exception: the Forerunner
+  645 Music has no glances, so its build notes that the `(:glance)` annotations and the glance
+  font's scope are ignored. `build-installer.ps1` lets exactly those through.
 - Simulator: start `<sdk>/bin/simulator.exe`, then run `monkeydo bin/kakas.prg fr965`. Use the same
   `.prg` path and device id for the other watches.
 - In the simulator, Ctrl+M shows memory use. The glance limit is 64 KB, and it currently uses about
@@ -225,13 +227,14 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
   and FR 265; 390 px: the vívoactive 5 and 6, FR 70, 165, 170; 360 px: the Venu 2S and FR 265S).
   The Venu Sq 2 is a 320x360 rectangle: check `screenShape` wherever the round edge is kept
   clear (the home tiles, the section's card width, the glance's right edge).
-- **The older Forerunners** (245 Music, 745, 945, 945 LTE: 240 px, Connect IQ 3.3, hence
-  `minApiLevel` 3.3.0):
+- **The older Forerunners** (245 Music, 645 Music, 745, 945, 945 LTE: 240 px, Connect IQ 3.2
+  and 3.3, hence `minApiLevel` 3.2.0):
   - Fonts: half-size ones in `resources-small/` (`monkey.jungle` adds it for them). Section
     sizes scale with the text font's height (`px()` in `SectionView`); anything new laid out in
     pixels should too.
   - Colours: 64 (each channel 00, 55, AA or FF), so dark greys turn black. The card colours are
     in `Palette.mc` in two versions, picked by `excludeAnnotations` in `monkey.jungle`.
+  - The 645 Music has no glances: it is an old-style widget, which opens on the home screen.
   - Memory: the glance and the background have 32 KB and 64 KB. Neither loads the full summary:
     the background saves its lite one as `lite`, both saves write the glance's small copy `gl`,
     and `Store.summary()` merges `lite` into `sum` for the app.

@@ -1,7 +1,7 @@
 התקנת Kakas בשעון Garmin, גרסה {version}
 =====================================
 
-מתאים ל-Forerunner 70, 165, 170, 245 Music, 265, 265S, 745, 945 ו-965, ל-Venu 2, 2S ו-Sq 2
+מתאים ל-Forerunner 70, 165, 170, 245 Music, 265, 265S, 645 Music, 745, 945 ו-965, ל-Venu 2, 2S ו-Sq 2
 ול-vívoactive 5 ו-6,
 וצריך מחשב Windows.
 

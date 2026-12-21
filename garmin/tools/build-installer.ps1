@@ -17,7 +17,9 @@ Makes garmin\dist\kakas-installer-<version>.zip, with:
   -Sdk <folder>   the Connect IQ SDK (default: the newest one the SDK Manager installed)
   -Key <file>     the developer key (default: %USERPROFILE%\.garmin\developer_key.der)
 
-Builds must have no warnings (see CLAUDE.md), so a warning stops it. Kept ASCII-only, like
+Builds must have no warnings (see CLAUDE.md), so a warning stops it. The one exception: on a
+watch with no glances (the Forerunner 645 Music), the compiler notes that it ignores the glance
+annotations and the glance font's scope. Kept ASCII-only, like
 install.ps1; README.txt is written from README-installer.txt.
 #>
 param(
@@ -48,12 +50,19 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $build = Join-Path $out 'build'
 Push-Location $garmin
 try {
-    foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m', 'fr245m', 'fr745', 'fr945', 'fr945lte') {
+    foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m', 'fr245m', 'fr645m', 'fr745', 'fr945', 'fr945lte') {
         Write-Host "Building $device ($version)..."
         $prg = Join-Path $build "kakas-$device.prg"
-        $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -w 2>&1 | Out-String
+        # monkeyc writes warnings to stderr, which 'Stop' would turn into an error: read it as text.
+        $ErrorActionPreference = 'Continue'
+        $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -w 2>&1 | ForEach-Object { "$_" } | Out-String
+        $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ne 0 -or $log -notmatch 'BUILD SUCCESSFUL') { Write-Host $log; throw "Build failed for $device." }
-        if ($log -match 'WARNING') { Write-Host $log; throw "Build for $device has warnings." }
+        # A watch with no glances: these two notes are expected, and only these.
+        $warnings = ($log -split "`r?`n") | Where-Object {
+            $_ -match 'WARNING' -and $_ -notmatch 'Glance applications are not supported for app type' -and
+            $_ -notmatch "specifies the 'glance' resource scope, but app type 'widget' does not support glances" }
+        if ($warnings) { Write-Host $log; throw "Build for $device has warnings." }
         Copy-Item -LiteralPath $prg -Destination $stage
     }
 } finally {
