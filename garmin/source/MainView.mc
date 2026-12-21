@@ -61,10 +61,14 @@ module Ui {
 
     // A count in a filled circle.
     function badge(dc as Dc, x as Number, y as Number, r as Number, n as Number, fill as Number) as Void {
+        var s = n > 99 ? "99" : n.toString();
+        // The font does not shrink with the screen: on a small one (390 px) two digits are
+        // wider than the circle, so the circle grows to fit them.
+        var fit = (dc.getTextWidthInPixels(s, fs) + 8) / 2;
         dc.setColor(fill, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(x, y, r);
+        dc.fillCircle(x, y, fit > r ? fit : r);
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, y, fs, n > 99 ? "99" : n.toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(x, y, fs, s, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
 

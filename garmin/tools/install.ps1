@@ -5,12 +5,12 @@ Run it by double-clicking install.cmd next to it. It waits for the watch, works 
 and copies the matching .prg into the watch's GARMIN\Apps folder. The watch installs the app
 when the cable is unplugged.
 
-The .prg files are looked for next to this script (kakas-fr965.prg, kakas-venu2.prg, as in the
-installer zip that build-installer.ps1 makes) and then in ..\bin (kakas.prg, kakas-venu2.prg, as
-the build commands in CLAUDE.md name them).
+The .prg files are looked for next to this script (kakas-<model>.prg, as in the installer zip
+that build-installer.ps1 makes) and then in ..\bin (kakas.prg for the 965 and kakas-<model>.prg
+for the others, as the build commands in CLAUDE.md name them).
 
   -Target <folder>   copy into this folder instead of a connected watch (needs -Model)
-  -Model <id>        fr965 or venu2: skip detecting the model
+  -Model <id>        fr965, venu2, vivoactive5 or vivoactive6: skip detecting the model
   -WaitSeconds <n>   how long to wait for a watch to appear (default 90)
 
 Kept ASCII-only: Windows PowerShell 5.1 misreads a script with other characters unless it has
@@ -18,17 +18,20 @@ a byte-order mark.
 #>
 param(
     [string]$Target,
-    [ValidateSet('fr965', 'venu2')][string]$Model,
+    [ValidateSet('fr965', 'venu2', 'vivoactive5', 'vivoactive6')][string]$Model,
     [int]$WaitSeconds = 90
 )
 
 $ErrorActionPreference = 'Stop'
 $AppName = 'kakas.prg'   # one name on the watch, so installing again replaces the app
 
-# Models the app is built for. Pattern: the watch's name as Windows shows it.
+# Models the app is built for. Pattern: the watch's name as Windows shows it, after Clean-Name
+# (which drops the accent of "vivoactive": the i becomes nothing, or a plain i).
 $Models = @(
     @{ Id = 'fr965'; Name = 'Forerunner 965'; Pattern = '^Forerunner\s*965$'; Files = @('kakas-fr965.prg', '..\bin\kakas.prg') },
-    @{ Id = 'venu2'; Name = 'Venu 2'; Pattern = '^Venu\s*2$'; Files = @('kakas-venu2.prg', '..\bin\kakas-venu2.prg') }
+    @{ Id = 'venu2'; Name = 'Venu 2'; Pattern = '^Venu\s*2$'; Files = @('kakas-venu2.prg', '..\bin\kakas-venu2.prg') },
+    @{ Id = 'vivoactive5'; Name = 'vivoactive 5'; Pattern = '^vi?voactive\s*5$'; Files = @('kakas-vivoactive5.prg', '..\bin\kakas-vivoactive5.prg') },
+    @{ Id = 'vivoactive6'; Name = 'vivoactive 6'; Pattern = '^vi?voactive\s*6$'; Files = @('kakas-vivoactive6.prg', '..\bin\kakas-vivoactive6.prg') }
 )
 
 function Say([string]$text, [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
@@ -137,7 +140,7 @@ Say ''
 
 # A folder given by hand (a watch mounted as a drive, or a test).
 if ($Target) {
-    if (-not $Model) { Fail 'With -Target, also give -Model fr965 or -Model venu2.' }
+    if (-not $Model) { Fail 'With -Target, also give -Model (fr965, venu2, vivoactive5 or vivoactive6).' }
     $m = $Models | Where-Object { $_.Id -eq $Model }
     $prg = Find-Prg $m
     if (-not $prg) { Fail "No app file for the $($m.Name) next to this script." }
