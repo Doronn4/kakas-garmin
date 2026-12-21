@@ -48,13 +48,27 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function session() {
+// Many users (test/many-users.mjs): a session whose refresh token starts "rt-u7-" belongs to
+// user 7, "User 7", and so do the tokens it is refreshed into. Other tokens are Test User.
+const userOf = (t) => /^(?:rt|at)-u(\d+)-/.exec(t ?? '')?.[1] ?? null;
+const idOf = (u) => `22222222-2222-2222-2222-${u.padStart(12, '0')}`;
+
+function session(u = null) {
+  const tag = u ? `u${u}-` : '';
   return {
-    access_token: `at-${crypto.randomUUID()}`,
-    refresh_token: `rt-${++refreshCount}`,
+    access_token: `at-${tag}${crypto.randomUUID()}`,
+    refresh_token: `rt-${tag}${++refreshCount}`,
     expires_in: expiresIn,
-    user: { id: ME, email: 'test@example.org' },
+    user: { id: u ? idOf(u) : ME, email: u ? `u${u}@example.org` : 'test@example.org' },
   };
+}
+
+// What a numbered user sees: their own row, and a message with their name in it, so a test can
+// tell whose data a summary holds.
+function rowsFor(table, u) {
+  if (u && table === 'users') return [{ ...tables.users[0], id: idOf(u), full_name: `User ${u}` }];
+  if (u && table === 'message') return tables.message.map((m) => ({ ...m, title: `${m.title} ל-User ${u}` }));
+  return tables[table] ?? [];
 }
 
 const server = http.createServer(async (req, res) => {
@@ -87,7 +101,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (used.has(b.refresh_token)) return json(res, 400, { error_code: 'refresh_token_already_used', msg: 'Invalid Refresh Token: Already Used' });
       used.add(b.refresh_token);
-      return json(res, 200, session());
+      return json(res, 200, session(userOf(b.refresh_token)));
     }
   }
   if (url.pathname === '/__log') return json(res, 200, log);
@@ -106,7 +120,7 @@ const server = http.createServer(async (req, res) => {
     log.push({ table: m[1], query: url.search, company: req.headers['x-acting-company'] || null, auth: !!req.headers.authorization });
     const at = (req.headers.authorization ?? '').slice(7);
     if (!at.startsWith('at-') || revoked.has(at)) return json(res, 401, { message: 'JWT expired' });
-    return json(res, 200, tables[m[1]] ?? []);
+    return json(res, 200, rowsFor(m[1], userOf(at)));
   }
   json(res, 404, { message: 'not found' });
 });

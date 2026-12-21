@@ -35,7 +35,10 @@ npx wrangler tail --format pretty   # live logs
 ```
 
 The local end-to-end tests run against a mock Supabase: see "בדיקה מקומית" in `server/README.md`
-(`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`). The
+(`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`,
+`test/many-users.mjs`). `many-users.mjs` signs in and pairs 60 users at once and checks each one
+gets only their own data, also while every account refreshes; in the mock, a refresh token
+starting `rt-u7-` belongs to user 7 ("User 7"). The
 mock's refresh tokens are single use, like the real ones, and `POST /__config?expires_in=60` makes
 every request refresh first. Pages also need a real browser check: the scripted tests send no
 `Origin` header.
