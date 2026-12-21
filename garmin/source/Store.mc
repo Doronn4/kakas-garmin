@@ -13,7 +13,11 @@ module Store {
 
     function server() as String {
         var url = Application.Properties.getValue("ServerUrl");
-        return url instanceof String ? url : "";
+        if (!(url instanceof String)) { return ""; }
+        // A watch that had the app before keeps the saved value, not the new default in
+        // properties.xml. The old address no longer exists.
+        if (url.find("phototakeoutfix") != null) { return "https://kakas-mcp.doronm.workers.dev"; }
+        return url;
     }
 
     function configured() as Boolean {
