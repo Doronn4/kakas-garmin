@@ -7,6 +7,8 @@ Makes garmin\dist\kakas-installer-<version>.zip, with:
   install.cmd, install.ps1   double-click install.cmd with the watch connected by cable
   kakas-fr965.prg            Forerunner 965
   kakas-venu2.prg            Venu 2
+  kakas-vivoactive5.prg      vivoactive 5
+  kakas-vivoactive6.prg      vivoactive 6
   README.txt                 the steps, in Hebrew
 
   -Sdk <folder>   the Connect IQ SDK (default: the newest one the SDK Manager installed)
@@ -43,7 +45,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $build = Join-Path $out 'build'
 Push-Location $garmin
 try {
-    foreach ($device in 'fr965', 'venu2') {
+    foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6') {
         Write-Host "Building $device ($version)..."
         $prg = Join-Path $build "kakas-$device.prg"
         $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -w 2>&1 | Out-String

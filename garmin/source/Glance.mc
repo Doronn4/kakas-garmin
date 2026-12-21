@@ -57,6 +57,12 @@ class KakasGlance extends WatchUi.GlanceView {
         } else if (sw == 416) { // Venu 2
             x0 = 128;
             y0 = 8;
+        } else if (sw == 390 && w == 260) { // vivoactive 5: same screen as the 6, narrower glance
+            x0 = 120;
+            y0 = 3;
+        } else if (sw == 390) { // vivoactive 6 (its glance is 274 wide)
+            x0 = 97;
+            y0 = 4;
         }
         var r = sw / 2.0;
         var dy = r - (y0 + y - 6);
