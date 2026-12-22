@@ -5,4 +5,6 @@
     <font id="HebS" filename="heb_s.fnt" antialias="true"/>
     <font id="HebL" filename="heb_l.fnt" antialias="true"/>
     <font id="HebXL" filename="heb_xl.fnt" antialias="true"/>
+    <!-- Digits and a colon only: the ring style's big number (HomeView.mc). -->
+    <font id="Num" filename="num.fnt" antialias="true"/>
 </fonts>

@@ -69,6 +69,7 @@ module Store {
     // fit there: "sum" is the app's last full summary, "lite" the background's since then
     // (today only, no lists), and "gl" the little the glance shows.
     function forget() as Void {
+        drop();
         Application.Storage.deleteValue("sum");
         Application.Storage.deleteValue("lite");
         Application.Storage.deleteValue("gl");
@@ -76,7 +77,26 @@ module Store {
 
     // The app's view: the full summary, updated by the background's lite one of the same day.
     // A lite one from a later day replaces it, as a full one would.
+    //
+    // Reading it from flash is slow and the screens ask for it on every draw, so it is kept in
+    // memory until something new is saved: drop(). (The background is another process: what
+    // it saves comes with onBackgroundData.)
+    var _sum = null;
+    var _ev = null;     // events() of _sum
+
+    function drop() as Void {
+        _sum = null;
+        _ev = null;
+    }
+
     function summary() as Dictionary? {
+        if (_sum == null) {
+            _sum = load();
+        }
+        return _sum;
+    }
+
+    function load() as Dictionary? {
         var s = Application.Storage.getValue("sum");
         var l = Application.Storage.getValue("lite");
         if (!(l instanceof Dictionary)) {
@@ -105,6 +125,7 @@ module Store {
 
     // A summary from the server. Neither save loads the full one: the background could not.
     function save(d as Dictionary, lite as Boolean) as Void {
+        drop();
         var prev = Application.Storage.getValue("gl");
         Application.Storage.setValue("gl", glanceOf(d, prev instanceof Dictionary ? prev : null));
         if (lite) {
@@ -143,6 +164,12 @@ module Store {
     function sameDay(a as Dictionary, b as Dictionary) as Boolean {
         var day = a.get("day");
         return day != null && day.equals(b.get("day"));
+    }
+
+    // Is there a way to the internet: the phone, or the watch's own (LTE)?
+    function online() as Boolean {
+        var ds = System.getDeviceSettings();
+        return ds.phoneConnected || (ds has :connectionAvailable && ds.connectionAvailable);
     }
 
     function schedule() as Void {
@@ -184,10 +211,21 @@ module Store {
     // The day's events to show: all of them, or without the prayers if the user hid those (in
     // the watch's menu). What is saved always has them, so turning it back is immediate.
     function events(sum) as Array {
-        var ev = list(sum, "ev");
-        if (!prayersHidden()) {
-            return ev;
+        var kept = sum != null && sum == _sum;
+        if (kept && _ev != null) {
+            return _ev as Array;
         }
+        var ev = list(sum, "ev");
+        if (prayersHidden()) {
+            ev = withoutPrayers(ev);
+        }
+        if (kept) {
+            _ev = ev;
+        }
+        return ev;
+    }
+
+    function withoutPrayers(ev as Array) as Array {
         var out = [];
         for (var i = 0; i < ev.size(); i++) {
             if (!isPrayer(ev[i] as Array)) {
@@ -203,6 +241,7 @@ module Store {
 
     function hidePrayers(hide as Boolean) as Void {
         Application.Storage.setValue("noPray", hide);
+        _ev = null;
     }
 
     // The site does not mark prayers, so they are told by the title. When in doubt an event

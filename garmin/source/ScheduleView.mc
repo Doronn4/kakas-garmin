@@ -54,12 +54,16 @@ module Schedule {
         return end < 0 ? "עכשיו" : "עוד " + Ui.span(end - now) + " לסיום";
     }
 
-    // left(), ready to draw in `width`: without "לסיום" where that does not fit.
+    // left(), ready to draw in `width`: without "לסיום" or "מתחיל" where that does not fit.
     function leftIn(dc as Dc, e as Array, now as Number, width as Number) as String {
         var s = left(e, now);
-        var tail = s.find(" לסיום");
-        if (tail != null && Rtl.split(dc, s, Ui.fs, width, 2).size() > 1) {
-            s = s.substring(0, tail as Number) as String;
+        if (Rtl.split(dc, s, Ui.fs, width, 2).size() > 1) {
+            var tail = s.find(" לסיום");
+            if (tail != null) {
+                s = s.substring(0, tail as Number) as String;
+            } else if (s.find("מתחיל ") == 0) {
+                s = s.substring(6, s.length()) as String;
+            }
         }
         return Rtl.fit(dc, s, Ui.fs, width);
     }
@@ -69,13 +73,12 @@ class ScheduleMenu extends WatchUi.CustomMenu {
     private var _count = 0;
 
     function initialize() {
-        var ds = System.getDeviceSettings();
         // Room for a name on two lines and the times under it.
         var h = Graphics.getFontHeight(Ui.fs) * 124 / 45;
         var ev = events();
         CustomMenu.initialize(h, Graphics.COLOR_BLACK, {
             :title => new MenuTitle(Ui.fl, heading()),
-            :titleItemHeight => ds.screenHeight * 110 / 454,
+            :titleItemHeight => Ui.height * 110 / 454,
             :focus => Schedule.focus(ev)
         });
         add(ev);
@@ -138,8 +141,20 @@ class ScheduleMenu extends WatchUi.CustomMenu {
     }
 }
 
+// The menu draws its items again on every step of a scroll, so an item keeps its lines ready
+// to draw and works them out again only when the minute, the data or its width changes.
 class EventItem extends WatchUi.CustomMenuItem {
     private var _e;     // null: "no events today"
+    private var _minute = -1;
+    private var _version = -1;
+    private var _width = 0;
+    private var _name as Array<String> = [] as Array<String>;
+    private var _two = "";
+    private var _three = "";
+    private var _over = false;
+    private var _on = false;
+    private var _bx = 0;            // the stripe's left edge
+    private var _row = 0;
 
     function initialize(e as Array?) {
         CustomMenuItem.initialize(null, {});
@@ -148,66 +163,77 @@ class EventItem extends WatchUi.CustomMenuItem {
 
     function set(e as Array) as Void {
         _e = e;
+        _minute = -1;
     }
 
     function event() as Array? {
         return _e;
     }
 
+    private function layout(dc as Dc, w as Number, now as Number) as Void {
+        var e = _e as Array;
+        var live = Ui.live();
+        _minute = now;
+        _version = Ui.version;
+        _width = w;
+        _over = live && Store.isOver(e, now);
+        _on = live && Store.isNow(e, now);
+        // The item reaches the screen's right edge, but not its left one; the text stays where
+        // the round edge does not hide it in the items over and under the middle.
+        var sw = Ui.width;
+        var edge = Ui.rect ? sw * 5 / 100 : sw * 17 / 100;
+        _bx = w - edge - sw * 7 / 454;
+        _row = dc.getFontHeight(Ui.fs) * 36 / 45;
+        var tw = _bx - sw * 12 / 454 - (w - sw + edge > 8 ? w - sw + edge : 8);
+        _name = Rtl.few(dc, e[2] as String, Ui.fs, tw, 2);
+        // The third line, unless a long name needs it: how long is left, or the place.
+        var two = Schedule.when(dc, e, _on, tw);
+        var three = "";
+        if (_name.size() == 1) {
+            three = _on ? Schedule.leftIn(dc, e, now, tw) : Schedule.place(e);
+            if (!_on) {
+                // Not if it is on the second line already.
+                three = two.find(three) != null ? "" : Rtl.fit(dc, three, Ui.fs, tw);
+            }
+        }
+        _two = Rtl.fit(dc, two, Ui.fs, tw);
+        _three = three;
+    }
+
     function draw(dc as Dc) as Void {
         Ui.smooth(dc);
         var w = dc.getWidth();
         var h = dc.getHeight();
-        var ds = System.getDeviceSettings();
-        var sw = ds.screenWidth;
         if (_e == null) {
             dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
             dc.drawText(w / 2, h / 2, Ui.fs, Rtl.line("אין אירועים היום"), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
             return;
         }
-        var e = _e as Array;
         var now = Store.nowMinutes();
-        var live = Ui.live();
-        var over = live && Store.isOver(e, now);
-        var on = live && Store.isNow(e, now);
-
+        if (now != _minute || _version != Ui.version || w != _width) {
+            layout(dc, w, now);
+        }
         // A stripe at the right: green on what is on now, blue on what is to come, grey on what
-        // is over. The item reaches the screen's right edge, but not its left one; the text
-        // stays where the round edge does not hide it in the items over and under the middle.
-        var edge = ds.screenShape == System.SCREEN_SHAPE_RECTANGLE ? sw * 5 / 100 : sw * 17 / 100;
-        var bw = sw * 7 / 454;
-        var bx = w - edge - bw;
-        dc.setColor(on ? Ui.NOW : (over ? Graphics.COLOR_DK_GRAY : Ui.ACCENT), Graphics.COLOR_TRANSPARENT);
-        dc.fillRoundedRectangle(bx, h / 7, bw, h - 2 * (h / 7), bw / 2);
+        // is over.
+        var bw = Ui.width * 7 / 454;
+        dc.setColor(_on ? Ui.NOW : (_over ? Graphics.COLOR_DK_GRAY : Ui.ACCENT), Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(_bx, h / 7, bw, h - 2 * (h / 7), bw / 2);
 
-        var tr = bx - sw * 12 / 454;
-        var tw = tr - (w - sw + edge > 8 ? w - sw + edge : 8);
-        var row = dc.getFontHeight(Ui.fs) * 36 / 45;
+        var tr = _bx - Ui.width * 12 / 454;
         var just = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
-        var name = Rtl.few(dc, e[2] as String, Ui.fs, tw, 2);
-        // The third line, unless a long name needs it: how long is left, or the place.
-        var two = Schedule.when(dc, e, on, tw);
-        var three = "";
-        if (name.size() == 1) {
-            three = on ? Schedule.leftIn(dc, e, now, tw) : Schedule.place(e);
-            if (!on && two.find(three) != null) {
-                three = "";     // it is on the second line already
-            }
+        var y = (h - (_name.size() + (_three.length() > 0 ? 2 : 1)) * _row) / 2 + _row / 2;
+        dc.setColor(_over ? Palette.DIM : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < _name.size(); i++) {
+            dc.drawText(tr, y, Ui.fs, _name[i], just);
+            y += _row;
         }
-        var rows = name.size() + (three.length() > 0 ? 2 : 1);
-        var y = (h - rows * row) / 2 + row / 2;
-        dc.setColor(over ? Palette.DIM : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        for (var i = 0; i < name.size(); i++) {
-            dc.drawText(tr, y, Ui.fs, name[i], just);
-            y += row;
-        }
-        dc.setColor(over ? Palette.DIM : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(tr, y, Ui.fs, Rtl.fit(dc, two, Ui.fs, tw), just);
-        if (three.length() > 0) {
-            if (on) {
+        dc.setColor(_over ? Palette.DIM : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(tr, y, Ui.fs, _two, just);
+        if (_three.length() > 0) {
+            if (_on) {
                 dc.setColor(Ui.NOW, Graphics.COLOR_TRANSPARENT);
             }
-            dc.drawText(tr, y + row, Ui.fs, on ? three : Rtl.fit(dc, three, Ui.fs, tw), just);
+            dc.drawText(tr, y + _row, Ui.fs, _three, just);
         }
     }
 }

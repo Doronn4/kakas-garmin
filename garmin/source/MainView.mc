@@ -1,7 +1,9 @@
-// The app's first screen: pairing while the watch has no token, else the home screen: a big
-// card with the event on now (or next), which opens the day's schedule (ScheduleView), and
-// two tiles (what is open, messages), which open their own screens (SectionView).
-// This view also does the talking to the server: the summary, pairing and unpairing.
+// The app's first screen: pairing while the watch has no token, else the home screen, which
+// HomeView draws: the event on now (or next), which opens the day's schedule (ScheduleView),
+// what is open, and messages, which open their own screens (SectionView).
+// This view also does the talking to the server: the summary, pairing and unpairing. All of it
+// goes through the phone's Bluetooth, which comes and goes, so nothing waits for it: the
+// screens always draw what is saved, and tick() tries again and gives up on what got stuck.
 import Toybox.Attention;
 import Toybox.Background;
 import Toybox.Communications;
@@ -22,15 +24,38 @@ module Ui {
 
     var fs = null;       // Hebrew fonts: small, large, extra large
     var fl = null;
-    var fxl = null;
+    var fxl = null;      // these two load when first used: xl(), digits()
+    var fnum = null;
     var version = 0;     // bumped on every new summary, so the screens rebuild
+
+    // Of the screen. Asking the system builds a large object, too slow for every draw.
+    var rect = false;
+    var width = 0;
+    var height = 0;
 
     function load() as Void {
         if (fs == null) {
             fs = WatchUi.loadResource(Rez.Fonts.HebS);
             fl = WatchUi.loadResource(Rez.Fonts.HebL);
+            var ds = System.getDeviceSettings();
+            rect = ds.screenShape == System.SCREEN_SHAPE_RECTANGLE;
+            width = ds.screenWidth;
+            height = ds.screenHeight;
+        }
+    }
+
+    function xl() {
+        if (fxl == null) {
             fxl = WatchUi.loadResource(Rez.Fonts.HebXL);
         }
+        return fxl;
+    }
+
+    function digits() {
+        if (fnum == null) {
+            fnum = WatchUi.loadResource(Rez.Fonts.Num);
+        }
+        return fnum;
     }
 
     // Smooth edges for circles, lines and rounded corners: off unless asked for on every draw.
@@ -95,39 +120,45 @@ module Ui {
 }
 
 class MainView extends WatchUi.View {
-    private var _status = null;  // an error, or "loading", instead of / above the data
+    private const STUCK = 40;       // seconds to wait for an answer before giving up on it
+    private const FRESH = 300;      // seconds between fetches while the app stays open
+
+    private var _status = null;  // a problem, or "loading"
+    private var _short = null;   // the same in a word or two, for the top of the home screen
     private var _pair = null;    // the server's answer to pair/start
     private var _timer = null;
-    private var _busy = false;
-    private var _last = 0;       // when the summary was last asked for (seconds)
-    private var _focus = 0;      // the tile picked with the buttons
-    private var _tiles = [];     // [top, bottom] of each tile, for taps
+    private var _busy = false;   // a request is out, since _since
+    private var _since = 0;
+    private var _asked = false;  // the user asked for this fetch: show it, and what comes of it
+    private var _lite = false;   // the full summary was too much for the watch: ask for the small one
+    private var _next = 0;       // when to fetch (or pair) again (seconds)
+    private var _fails = 0;      // in a row
+    private var _online = true;
+    private var _minute = -1;    // the one on the screen
+    private var _focus = 0;      // the part picked with the buttons
+    private var _home as Home;
     private var _direct = null;  // the direct build's fetch (Direct.mc) while it runs
-    private var _clock = null;   // redraws, for the time and the minutes left
+    private var _clock = null;
     private var _menu = null;    // the schedule, while it is open: a new summary refills it
 
     function initialize() {
         View.initialize();
         Ui.load();
+        _home = new Home();
     }
 
     function onShow() as Void {
         _menu = null;
         if (_clock == null) {
-            // Runs while the app is open, so the schedule's minutes count down as well.
+            // Runs while the app is open, under the other screens as well.
             _clock = new Timer.Timer();
-            _clock.start(method(:tick), 15000, true);
+            _clock.start(method(:tick), 3000, true);
         }
         if (!Store.configured()) {
             _status = "צריך להגדיר כתובת שרת (ServerUrl) לפני הבנייה";
-        } else if (!Store.linked()) {
-            if (_pair == null) {
-                startPairing();
-            }
-        } else if (Time.now().value() - _last > 60) {
-            // On opening, and on coming back from a screen at most once a minute.
-            refresh();
+            return;
         }
+        tick();     // on opening, fetches; later only if it is time to
     }
 
     function onHide() as Void {
@@ -136,11 +167,54 @@ class MainView extends WatchUi.View {
         }
     }
 
+    // Every few seconds: redraws when the minute changes (not more: a redraw costs battery),
+    // drops a request that got no answer, and fetches when it is time to, or once the phone is
+    // back. Public for the timer.
     function tick() as Void {
-        WatchUi.requestUpdate();
+        var now = Time.now().value();
+        var minute = Store.nowMinutes();
+        if (minute != _minute) {
+            _minute = minute;
+            WatchUi.requestUpdate();
+        }
+        if (_busy) {
+            // The direct build has its own time limits, and must not be cut in a sign-in.
+            if (now - _since > STUCK && !Mode.DIRECT) {
+                Communications.cancelAllRequests();
+                _busy = false;
+                failed(Communications.NETWORK_REQUEST_TIMED_OUT);
+            }
+            return;
+        }
+        if (_short != null && !_asked && now - _since > 15 && Store.summary() != null) {
+            // A problem was shown for long enough; if the data gets old, the screen says so.
+            _short = null;
+            WatchUi.requestUpdate();
+        }
+        var online = Store.online();
+        if (online && !_online) {
+            _next = 0;      // the phone is back
+            _fails = 0;
+        }
+        _online = online;
+        if (_pair != null || now < _next || !Store.configured()) {
+            return;
+        }
+        if (!online) {
+            // Nothing to show at all: say why.
+            if (_status == null && Store.summary() == null) {
+                failed(Communications.BLE_CONNECTION_UNAVAILABLE);
+            }
+            return;
+        }
+        if (Store.linked()) {
+            fetch();
+        } else {
+            startPairing();
+        }
     }
 
-    // A new summary, or an error: every open screen is out of date.
+    // A new summary: every open screen is out of date.
     function changed() as Void {
         Ui.version++;
         if (_menu != null) {
@@ -151,21 +225,39 @@ class MainView extends WatchUi.View {
 
     // ---------- network ----------
 
+    // The user asks for new data, or to try pairing again.
     function refresh() as Void {
-        var t = Store.token();
-        if (!Store.configured() || _busy) {
+        if (!Store.configured() || (_busy && _asked)) {
             return;
         }
-        if (!Store.linked()) {
+        _asked = true;
+        if (_busy) {
+            WatchUi.requestUpdate();    // one is on its way already: now it shows
+            return;
+        }
+        if (!Store.online()) {
+            _since = Time.now().value();
+            failed(Communications.BLE_CONNECTION_UNAVAILABLE);
+        } else if (Store.linked()) {
+            fetch();
+        } else {
             startPairing();
-            return;
         }
+    }
+
+    private function wait() as Void {
         _busy = true;
-        _last = Time.now().value();
+        _since = Time.now().value();
+    }
+
+    private function fetch() as Void {
+        wait();
         if (Store.summary() == null) {
             _status = "טוען…";
         }
-        WatchUi.requestUpdate();
+        if (_asked || Store.summary() == null) {
+            WatchUi.requestUpdate();
+        }
         if (Mode.DIRECT) {
             _direct = new Direct(false, method(:onDirect));
             (_direct as Direct).start();
@@ -173,10 +265,10 @@ class MainView extends WatchUi.View {
         }
         Communications.makeWebRequest(
             Store.server() + "/watch/summary",
-            null,
+            _lite ? { "lite" => "1" } : null,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
-                :headers => { "Authorization" => "Bearer " + t },
+                :headers => { "Authorization" => "Bearer " + Store.token() },
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
             method(:onSummary)
@@ -184,36 +276,103 @@ class MainView extends WatchUi.View {
     }
 
     function onSummary(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
+        if (code == Communications.REQUEST_CANCELLED || !Store.linked()) {
+            return;     // given up on, or the watch was disconnected meanwhile
+        }
         _busy = false;
         if (code == 200 && data instanceof Dictionary) {
-            Store.save(data, false);
-            _status = null;
+            // Rebuilds the open screens only if there is news, so a message being read stays
+            // open and the schedule stays where it was.
+            var news = !same(data, Store.summary());
+            Store.save(data, _lite);
+            succeeded(news);
         } else if (code == 401) {
+            _asked = false;
             Store.setToken(null);
+            changed();
             startPairing();
-            return;
+        } else if (!_lite && (code == Communications.NETWORK_RESPONSE_TOO_LARGE || code == Communications.NETWORK_RESPONSE_OUT_OF_MEMORY)) {
+            _lite = true;
+            fetch();
         } else {
-            _status = errorText(code);
+            failed(code);
         }
-        changed();
     }
 
     // The direct build's fetch is done: Direct saved the summary itself.
     function onDirect(err as String?) as Void {
         _busy = false;
         _direct = null;
-        _status = err;
-        changed();
+        if (err == null) {
+            succeeded(true);
+        } else {
+            failed(err);
+        }
     }
 
-    function busy() as Boolean {
-        return _busy;
+    private function succeeded(news as Boolean) as Void {
+        var shown = _asked || _status != null || _short != null;
+        _status = null;
+        _short = null;
+        _asked = false;
+        _fails = 0;
+        _next = Time.now().value() + FRESH;
+        if (news) {
+            changed();
+        } else if (shown) {
+            WatchUi.requestUpdate();
+        }
+    }
+
+    // Tries again in 15 seconds, then 30, 60 and so on up to 5 minutes. A fetch the user did not
+    // ask for fails quietly, if there is something to show.
+    private function failed(code as Number or String) as Void {
+        var wait = _fails > 4 ? FRESH : 15 << _fails;
+        _fails++;
+        _next = Time.now().value() + (wait > FRESH ? FRESH : wait);
+        if (_asked || Store.summary() == null) {
+            _status = code instanceof String ? code : errorText(code);
+            _short = code == Communications.BLE_CONNECTION_UNAVAILABLE ? "אין טלפון"
+                : (code == Communications.NETWORK_REQUEST_TIMED_OUT || code == Communications.BLE_HOST_TIMEOUT ? "אין תשובה"
+                : (code instanceof String ? "שגיאה" : "שגיאה " + code));
+        }
+        _asked = false;
+        WatchUi.requestUpdate();
+    }
+
+    // Do two summaries (or parts of them) say the same? All but when they were made.
+    private function same(a, b) as Boolean {
+        if (a instanceof Dictionary) {
+            if (!(b instanceof Dictionary)) {
+                return false;
+            }
+            var keys = a.keys();
+            for (var i = 0; i < keys.size(); i++) {
+                if (!"upd".equals(keys[i]) && !same(a.get(keys[i]), b.get(keys[i]))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a instanceof Array) {
+            if (!(b instanceof Array) || a.size() != b.size()) {
+                return false;
+            }
+            for (var i = 0; i < a.size(); i++) {
+                if (!same(a[i], b[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return a == null ? b == null : (b != null && a.equals(b));
     }
 
     function startPairing() as Void {
         stopTimer();
         _pair = null;
         _status = "מתחבר לשרת…";
+        wait();
         WatchUi.requestUpdate();
         Communications.makeWebRequest(
             Store.server() + "/watch/pair/start",
@@ -228,23 +387,30 @@ class MainView extends WatchUi.View {
     }
 
     function onPairStart(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
+        if (code == Communications.REQUEST_CANCELLED) {
+            return;
+        }
+        _busy = false;
+        _asked = false;
         if (code == 200 && data instanceof Dictionary) {
             _pair = data;
             _status = null;
+            _short = null;
+            _fails = 0;
             _timer = new Timer.Timer();
             _timer.start(method(:poll), 5000, true);
             sendLink();
         } else {
-            _status = errorText(code);
+            failed(code);   // tick() tries again
         }
         WatchUi.requestUpdate();
     }
 
     function poll() as Void {
-        if (_pair == null || _busy) {
+        if (_pair == null || _busy || !Store.online()) {
             return;
         }
-        _busy = true;
+        wait();
         Communications.makeWebRequest(
             Store.server() + "/watch/pair/poll",
             { "device_code" => _pair.get("device_code") },
@@ -258,6 +424,9 @@ class MainView extends WatchUi.View {
     }
 
     function onPoll(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
+        if (code == Communications.REQUEST_CANCELLED || _pair == null) {
+            return;
+        }
         _busy = false;
         if (code == 200 && data instanceof Dictionary && data.get("token") instanceof String) {
             stopTimer();
@@ -285,6 +454,8 @@ class MainView extends WatchUi.View {
 
     function unpair() as Void {
         var t = Store.token();
+        Communications.cancelAllRequests();     // an answer to the old pairing must not be saved
+        _busy = false;
         if (t != null && Store.configured()) {
             Communications.makeWebRequest(
                 Store.server() + "/watch/unpair",
@@ -317,7 +488,7 @@ class MainView extends WatchUi.View {
         if (code == Communications.BLE_CONNECTION_UNAVAILABLE) {
             return "אין חיבור לטלפון. בדקו שאפליקציית Garmin Connect פתוחה ושה-Bluetooth פעיל.";
         }
-        if (code == Communications.NETWORK_REQUEST_TIMED_OUT) {
+        if (code == Communications.NETWORK_REQUEST_TIMED_OUT || code == Communications.BLE_HOST_TIMEOUT) {
             return "השרת לא ענה בזמן. נסו שוב.";
         }
         if (code instanceof Number && code >= 500) {
@@ -345,7 +516,11 @@ class MainView extends WatchUi.View {
             sendLink(); // on the pairing screen, a tap sends the link again
             return;
         }
-        if (!ready() || i < 0 || i > 2) {
+        if (!ready()) {
+            refresh();  // nothing to show: try again
+            return;
+        }
+        if (i < 0 || i > 2) {
             return;
         }
         _focus = i;
@@ -363,15 +538,9 @@ class MainView extends WatchUi.View {
         open(_pair != null ? 0 : _focus);
     }
 
-    // The tile at `y`, or -1.
-    function tileAt(y as Number) as Number {
-        for (var i = 0; i < _tiles.size(); i++) {
-            var t = (_tiles as Array)[i] as Array;
-            if (y >= (t[0] as Number) && y < (t[1] as Number)) {
-                return i;
-            }
-        }
-        return -1;
+    // The part of the home screen at a tap, or -1.
+    function partAt(at as Array<Number>) as Number {
+        return _home.at(at[0], at[1]);
     }
 
     // ---------- drawing ----------
@@ -394,9 +563,9 @@ class MainView extends WatchUi.View {
         var cy = k / 2;
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         var sum = Store.summary();
-        _tiles = [];
 
         if (sum == null) {
+            _home.clear();
             // Nothing to show yet: the problem (or "loading") in the middle, in full.
             dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, k * 70 / 454, Ui.fl, Rtl.line("קקסיה"), c);
@@ -411,190 +580,16 @@ class MainView extends WatchUi.View {
             return;
         }
 
-        // On top the time, or in its place a problem or how old the data is (orange).
-        var clock = System.getClockTime();
-        var st = clock.hour.format("%02d") + ":" + clock.min.format("%02d");
-        var color = Graphics.COLOR_LT_GRAY;
-        if (_busy) {
-            st = "מרענן…";
-        } else if (_status != null) {
-            st = _status;
-            color = Ui.WARN;
+        // In the clock's place: that it is refreshing, a problem, or that the data is old.
+        var note = null;
+        if (_busy && _asked) {
+            note = Home.REFRESHING;
+        } else if (_short != null) {
+            note = _short;
         } else if (Store.old(sum)) {
-            st = "לא עודכן מאז " + sum.get("upd");
-            color = Ui.WARN;
+            note = "עודכן " + sum.get("upd");
         }
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, k * 36 / 454, Ui.fs, Rtl.fit(dc, st, Ui.fs, k * 220 / 454), c);
-
-        // The card of the event, then the two tiles.
-        drawEvent(dc, sum, k * 62 / 454, k * 182 / 454);
-        var open = Store.num(sum, "inq") + Store.num(sum, "lt") + Store.num(sum, "dt") + Store.num(sum, "mb") + Store.num(sum, "pl") + Store.num(sum, "fm");
-        var th = k * 62 / 454;
-        drawTile(dc, 1, k * 252 / 454, th, "לטיפול", open);
-        drawTile(dc, 2, k * 322 / 454, th, "הודעות", Store.list(sum, "msg").size());
-    }
-
-    // A card's half width: what the round screen allows at the card's far edge. A rectangle
-    // (the Venu Sq 2) has no edge to keep clear of.
-    private function half(dc as Dc, y0 as Number, y1 as Number) as Number {
-        var k = dc.getHeight();
-        var cy = k / 2;
-        var r = dc.getWidth() / 2;
-        var d = 0;
-        if (System.getDeviceSettings().screenShape != System.SCREEN_SHAPE_RECTANGLE) {
-            d = (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
-        }
-        var h = Math.sqrt(r * r - d * d).toNumber() - k * 12 / 454;
-        return h > k * 178 / 454 ? k * 178 / 454 : h;
-    }
-
-    // Card `i` from y0, `h` high; the one picked with the buttons has an outline.
-    private function drawCard(dc as Dc, i as Number, y0 as Number, h as Number, rad as Number, fill as Number, line as Number) as Number {
-        var cx = dc.getWidth() / 2;
-        var hw = half(dc, y0, y0 + h);
-        _tiles.add([y0, y0 + h]);
-        dc.setColor(fill, Graphics.COLOR_TRANSPARENT);
-        dc.fillRoundedRectangle(cx - hw, y0, 2 * hw, h, rad);
-        if (i == _focus) {
-            dc.setColor(line, Graphics.COLOR_TRANSPARENT);
-            dc.setPenWidth(3);
-            dc.drawRoundedRectangle(cx - hw, y0, 2 * hw, h, rad);
-            dc.setPenWidth(1);
-        }
-        return hw;
-    }
-
-    // The event on now: its name, when it ends, how long is left, and a bar of how much of it
-    // has passed. With none on, the next one, and in how long it starts. Two at once: drawPair.
-    private function drawEvent(dc as Dc, sum as Dictionary, y0 as Number, h as Number) as Void {
-        var k = dc.getHeight();
-        var cx = dc.getWidth() / 2;
-        var now = Store.nowMinutes();
-        var ev = Store.today().equals(sum.get("day")) ? Store.events(sum) : [];
-        var top = Store.current(ev, now);
-        var on = top.size() > 0 && Store.isNow(ev[top[0]] as Array, now);
-        var hw = drawCard(dc, 0, y0, h, k * 26 / 454, on ? Palette.CARD_NOW : Palette.CARD, on ? Ui.NOW : Ui.ACCENT);
-        var pad = k * 16 / 454;
-        var tw = 2 * (hw - pad);
-        var tr = cx + hw - pad;
-        var just = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
-        if (top.size() == 0) {
-            // No more today, or no news of today yet: the glance's words for it.
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            var lines = Rtl.wrap(dc, Store.nextLine(sum), Ui.fs, tw);
-            var lh = dc.getFontHeight(Ui.fs) * 38 / 45;
-            for (var j = 0; j < lines.size(); j++) {
-                dc.drawText(cx, y0 + h / 2 + (2 * j + 1 - lines.size()) * lh / 2, Ui.fs, lines[j], Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-            }
-            return;
-        }
-        if (top.size() > 1) {
-            drawPair(dc, ev, top, now, y0, h, tr, tw);
-            return;
-        }
-        var e = ev[top[0]] as Array;
-        var start = Store.minutes(e[0]);
-        var end = Store.minutes(e[1]);
-        var bar = on && end > start ? k * 24 / 454 : 0; // the bar, and the space over it
-
-        // The name: large if it fits on a line, else small, on two lines if there is room.
-        var row = dc.getFontHeight(Ui.fs) * 37 / 45;
-        var big = dc.getFontHeight(Ui.fl) * 46 / 59;
-        var name = e[2] as String;
-        var lines = [] as Array<String>;
-        var font = Ui.fl;
-        var nh = big;
-        if (Rtl.split(dc, name, Ui.fl, tw, 2).size() <= 1) {
-            lines.add(Rtl.fit(dc, name, Ui.fl, tw));
-        } else {
-            font = Ui.fs;
-            nh = row;
-            lines = Rtl.few(dc, name, Ui.fs, tw, 4 * row + bar <= h ? 2 : 1);
-        }
-        var y = y0 + (h - bar - lines.size() * nh - 2 * row) / 2;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        for (var j = 0; j < lines.size(); j++) {
-            dc.drawText(tr, y + nh / 2, font, lines[j], just);
-            y += nh;
-        }
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(tr, y + row / 2, Ui.fs, Rtl.fit(dc, Schedule.when(dc, e, on, tw), Ui.fs, tw), just);
-        y += row;
-        dc.setColor(on ? Ui.NOW : Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(tr, y + row / 2, Ui.fs, Schedule.leftIn(dc, e, now, tw), just);
-        if (bar > 0) {
-            // Fills from the right, as Hebrew reads.
-            var bh = k * 8 / 454;
-            var by = y0 + h - k * 24 / 454;
-            var full = tw * (now - start) / (end - start);
-            dc.setColor(Palette.TRACK, Graphics.COLOR_TRANSPARENT);
-            dc.fillRoundedRectangle(tr - tw, by, tw, bh, bh / 2);
-            if (full >= bh) {
-                dc.setColor(Ui.NOW, Graphics.COLOR_TRANSPARENT);
-                dc.fillRoundedRectangle(tr - full, by, full, bh, bh / 2);
-            }
-        }
-    }
-
-    // Two events at once, one over the other: the name of each, and under it when it ends (at
-    // the right) and how long is left (at the left); for two that start together, when they
-    // start and in how long. "+1" by the second name: there are more, all in the schedule.
-    private function drawPair(dc as Dc, ev as Array, top as Array<Number>, now as Number, y0 as Number, h as Number, tr as Number, tw as Number) as Void {
-        var k = dc.getHeight();
-        var right = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
-        var left = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
-        var pad = k * 6 / 454;
-        var row = (h - 4 * pad) / 4;
-        for (var i = 0; i < 2; i++) {
-            var e = ev[top[i]] as Array;
-            var on = Store.isNow(e, now);
-            var y = y0 + pad + i * (h / 2 - pad / 2) + row / 2 + pad / 2;
-            var w = tw;
-            if (i == 1) {
-                dc.setColor(on ? Palette.TRACK : Palette.DIM, Graphics.COLOR_TRANSPARENT);
-                dc.fillRectangle(tr - tw, y0 + h / 2 - 1, tw, 2);
-                if (top.size() > 2) {
-                    var more = "+" + (top.size() - 2);
-                    w -= dc.getTextWidthInPixels(more, Ui.fs) + pad;
-                    dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
-                    dc.drawText(tr - tw, y, Ui.fs, more, left);
-                }
-            }
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(tr, y, Ui.fs, Rtl.fit(dc, e[2] as String, Ui.fs, w), right);
-            y += row;
-            var end = Store.minutes(e[1]);
-            var a = on ? (end >= 0 ? Schedule.times(["", e[1]]) : "עכשיו") : e[0] as String;
-            var b = on ? (end >= 0 ? Ui.span(end - now) : "") : "בעוד " + Ui.span(Store.minutes(e[0]) - now);
-            // Without "עד" or "בעוד" where the two would touch: the font is as large on a small screen.
-            if (dc.getTextWidthInPixels(Rtl.unglue(a + b), Ui.fs) + 2 * pad > tw) {
-                if (on) {
-                    a = end >= 0 ? e[1] as String : a;
-                } else {
-                    b = Ui.span(Store.minutes(e[0]) - now);
-                }
-            }
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(tr, y, Ui.fs, Rtl.fit(dc, a, Ui.fs, tw), right);
-            dc.setColor(on ? Ui.NOW : Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(tr - tw, y, Ui.fs, Rtl.fit(dc, b, Ui.fs, tw), left);
-        }
-    }
-
-    // The icon at the right (where Hebrew starts), then the name; the count at the left.
-    private function drawTile(dc as Dc, i as Number, y0 as Number, th as Number, name as String, n as Number) as Void {
-        var cx = dc.getWidth() / 2;
-        var hw = drawCard(dc, i, y0, th, th / 3, i == _focus ? Palette.CARD_FOCUS : Palette.CARD, Ui.ACCENT);
-        var iy = y0 + th / 2;
-        var ix = cx + hw - th * 6 / 10;
-        Ui.icon(dc, i, ix, iy, th * 26 / 100, Ui.ACCENT);
-        if (n > 0) {
-            Ui.badge(dc, cx - hw + th * 6 / 10, iy, th * 30 / 100, n, Ui.ACCENT);
-        }
-        var tr = ix - th * 6 / 10;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(tr, iy, Ui.fl, Rtl.fit(dc, name, Ui.fl, tr - (cx - hw + th)), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+        _home.draw(dc, sum, note, _focus);
     }
 
     private function drawPairing(dc as Dc) as Void {
@@ -608,11 +603,11 @@ class MainView extends WatchUi.View {
         dc.drawText(cx, k * 170 / 454, Ui.fs, Rtl.fit(dc, "פותחים אותו ומאשרים.", Ui.fs, k * 380 / 454), c);
         // The code on a dark card: the page shows it too, to check it is this watch.
         var code = _pair.get("user_code") instanceof String ? _pair.get("user_code") as String : "";
-        var cw = dc.getTextWidthInPixels(code, Ui.fxl) + k * 40 / 454;
+        var cw = dc.getTextWidthInPixels(code, Ui.xl()) + k * 40 / 454;
         dc.setColor(Palette.CARD_FOCUS, Graphics.COLOR_TRANSPARENT);
         dc.fillRoundedRectangle(cx - cw / 2, k * 205 / 454, cw, k * 66 / 454, k * 16 / 454);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, k * 238 / 454, Ui.fxl, code, c);
+        dc.drawText(cx, k * 238 / 454, Ui.xl(), code, c);
         // If the link does not arrive: the address, to type in the phone's browser.
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, k * 302 / 454, Ui.fs, Rtl.fit(dc, "לא הגיע? בדפדפן בטלפון:", Ui.fs, k * 400 / 454), c);
@@ -656,7 +651,7 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onTap(evt as WatchUi.ClickEvent) as Boolean {
-        _view.open(_view.tileAt(evt.getCoordinates()[1]));
+        _view.open(_view.partAt(evt.getCoordinates()));
         return true;
     }
 
@@ -685,9 +680,22 @@ module HebMenu {
         return menu;
     }
 
-    // Refresh, prayers on or off, and disconnect, from the home screen (depth 0) or a section (depth 1).
+    // The home screen's styles, the one in use marked.
+    function styles(view as MainView) as Void {
+        var names = Home.names();
+        var items = [];
+        for (var i = 0; i < names.size(); i++) {
+            var it = i == Home.style();
+            items.add([i, it ? "• " + names[i] : names[i], it ? Ui.NOW : null]);
+        }
+        var menu = make("עיצוב", items);
+        menu.setFocus(Home.style());
+        WatchUi.switchToView(menu, new KakasMenuDelegate(view, 0), WatchUi.SLIDE_LEFT);
+    }
+
+    // Refresh, the style, prayers on or off, and disconnect, from the home screen (depth 0) or a section (depth 1).
     function settings(view as MainView, depth as Number) as Void {
-        var items = [[:refresh, "רענון", null],
+        var items = [[:refresh, "רענון", null], [:style, "עיצוב המסך", null],
             [:prayers, Store.prayersHidden() ? "הצג תפילות" : "הסתר תפילות", null]];
         if (!Mode.DIRECT) {     // the direct build has no pairing to undo: its login is built in
             items.add([:unpair, "ניתוק השעון", Ui.WARN]);
@@ -752,6 +760,11 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
         if (id == :refresh) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             _view.refresh();
+        } else if (id == :style) {
+            HebMenu.styles(_view);
+        } else if (id instanceof Number) {
+            Home.setStyle(id);
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
         } else if (id == :prayers) {
             Store.hidePrayers(!Store.prayersHidden());
             WatchUi.popView(WatchUi.SLIDE_DOWN);

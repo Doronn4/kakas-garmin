@@ -37,9 +37,17 @@ module Rtl {
         var m = (0x200F as Number).toChar().toString();
         var a = s.toCharArray();
         var n = a.size();
+        // Most lines have no English: nothing to sort out, and this runs for every line.
+        var latin = false;
+        for (var i = 0; i < n && !latin; i++) {
+            var u = a[i].toNumber();
+            latin = (u >= 0x41 && u <= 0x5A) || (u >= 0x61 && u <= 0x7A);
+        }
+        if (!latin) {
+            return m + s + m;
+        }
         // 1: English, 0: Hebrew, -1: neither yet. Digits after English go with it.
         var t = new [n] as Array<Number>;
-        var any = false;
         var last = 0;
         for (var i = 0; i < n; i++) {
             var c = a[i].toNumber();
@@ -49,15 +57,11 @@ module Rtl {
             } else if (isLatin(a[i])) {
                 t[i] = 1;
                 last = 1;
-                any = true;
             } else if (c >= 0x30 && c <= 0x39 && last == 1) {
                 t[i] = 1;
             } else {
                 t[i] = -1;
             }
-        }
-        if (!any) {
-            return m + s + m;
         }
         // Spaces and signs between English stay English; elsewhere they are Hebrew's.
         for (var i = 0; i < n; i++) {
@@ -103,19 +107,14 @@ module Rtl {
     function words(s as String) as Array<String> {
         var a = s.toCharArray();
         var res = [] as Array<String>;
-        var cur = "";
-        for (var i = 0; i < a.size(); i++) {
-            if (a[i] == ' ' || a[i] == '\n') {
-                if (cur.length() > 0) {
-                    res.add(cur);
-                    cur = "";
+        var from = 0;
+        for (var i = 0; i <= a.size(); i++) {
+            if (i == a.size() || a[i] == ' ' || a[i] == '\n') {
+                if (i > from) {
+                    res.add(s.substring(from, i) as String);
                 }
-            } else {
-                cur += a[i];
+                from = i + 1;
             }
-        }
-        if (cur.length() > 0) {
-            res.add(cur);
         }
         return res;
     }

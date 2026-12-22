@@ -10,6 +10,14 @@ module Palette {
     const CARD_FOCUS = 0x173452;
     const DIM = 0x8A8A8A;
     const TRACK = 0x2C5A3C;
+    const RING = 0x17351F;          // the empty part of a ring, green and blue
+    const RING2 = 0x15293F;
+    const BLOCK = 0x0F3A20;         // the "now and next" style's blocks: to come, and passed
+    const BLOCK_PAST = 0x17582F;
+    const BLOCK2 = 0x102E4C;
+    const BLOCK2_PAST = 0x1A4A7A;
+    const DIAL = 0x222222;          // the day dial with nothing on
+    const DIAL_OVER = 0x555555;
 }
 
 (:fewcolor)
@@ -20,4 +28,12 @@ module Palette {
     const CARD_FOCUS = 0x0055AA;
     const DIM = 0xAAAAAA;
     const TRACK = 0x000000;
+    const RING = 0x005500;
+    const RING2 = 0x000055;
+    const BLOCK = 0x005500;
+    const BLOCK_PAST = 0x00AA00;
+    const BLOCK2 = 0x000055;
+    const BLOCK2_PAST = 0x0055AA;
+    const DIAL = 0x000000;
+    const DIAL_OVER = 0x555555;
 }

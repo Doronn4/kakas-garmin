@@ -4,6 +4,7 @@
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 class SectionView extends WatchUi.View {
@@ -25,7 +26,13 @@ class SectionView extends WatchUi.View {
     private var _open = {};      // messages opened in full, by index
     private var _ver = -1;
     private var _height = 0;
+    private var _tops as Array<Number> = [] as Array<Number>;    // each row's top in the column, and the end
     private var _offset = 0;
+    private var _goal = 0;       // where a scroll is on its way to
+    private var _glide = null;   // the timer that takes it there
+    private var _dragY = 0;      // the finger's last place, when it was there, and its speed
+    private var _dragAt = 0;
+    private var _speed = 0.0;    // pixels a millisecond
     private var _top = 56;       // drawn only inside this band, which the round screen
     private var _bottom = 398;   // shows whole at the column's width
 
@@ -33,21 +40,86 @@ class SectionView extends WatchUi.View {
         View.initialize();
         _sec = sec;
         _event = event;
-        var ds = System.getDeviceSettings();
-        var sw = ds.screenWidth;
+        var sw = Ui.width;
         // A rectangle (the Venu Sq 2) is as wide at the top as in the middle: the cards can
         // take all of it but the margins and the scroll arc.
-        _column = ds.screenShape == System.SCREEN_SHAPE_RECTANGLE ? sw * 17 / 20 : sw * 300 / 454;
+        _column = Ui.rect ? sw * 17 / 20 : sw * 300 / 454;
         _pad = sw * 14 / 454;
     }
 
     // ---------- input ----------
 
+    // A page up or down, from a button or a swipe. A swipe that already moved the column with
+    // the finger (drag) glided on when it was let go: that is all of it.
     function scroll(dir as Number) as Void {
-        var band = _bottom - _top;
-        _offset += dir * band * 2 / 3;
-        clamp();
+        if (_dragAt > 0 && System.getTimer() - _dragAt < 600) {
+            return;
+        }
+        glideTo((_glide != null ? _goal : _offset) + dir * (_bottom - _top) * 2 / 3);
+    }
+
+    private function glideTo(to as Number) as Void {
+        var max = _height - (_bottom - _top);
+        _goal = to > max ? max : to;
+        if (_goal < 0) {
+            _goal = 0;
+        }
+        if (!Palette.SMOOTH) {      // the older watches redraw too slowly for it
+            _offset = _goal;
+            WatchUi.requestUpdate();
+        } else if (_glide == null && _goal != _offset) {
+            _glide = new Timer.Timer();
+            (_glide as Timer.Timer).start(method(:step), 50, true);
+            step();
+        }
+    }
+
+    // Public for the timer: most of the way first, then slower.
+    function step() as Void {
+        var d = _goal - _offset;
+        if (d.abs() < 4) {
+            _offset = _goal;
+            still();
+        } else {
+            _offset += d * 2 / 5 + (d > 0 ? 1 : -1);
+        }
         WatchUi.requestUpdate();
+    }
+
+    private function still() as Void {
+        if (_glide != null) {
+            (_glide as Timer.Timer).stop();
+            _glide = null;
+        }
+    }
+
+    function onHide() as Void {
+        still();
+    }
+
+    // The column follows the finger, and glides on when it is let go.
+    function drag(start as Boolean, stop as Boolean, y as Number) as Void {
+        var now = System.getTimer();
+        if (start) {
+            still();
+            _speed = 0.0;
+        } else {
+            var d = _dragY - y;
+            var ms = now - _dragAt;
+            if (d != 0) {
+                _speed = d.toFloat() / (ms > 10 ? ms : 10);
+                _offset += d;
+                clamp();
+                WatchUi.requestUpdate();
+            } else if (ms > 80) {
+                _speed = 0.0;       // it rested before it was let go
+            }
+            if (stop && _speed.abs() > 0.15) {
+                glideTo(_offset + (_speed * 260).toNumber());
+            }
+        }
+        _dragY = y;
+        _dragAt = now;
     }
 
     private function clamp() as Void {
@@ -67,14 +139,11 @@ class SectionView extends WatchUi.View {
         }
         var at = y - _top + _offset;
         var row = -1;
-        var top = 0;
         for (var i = 0; i < _rows.size(); i++) {
-            var h = ((_rows as Array)[i] as Array)[4] as Number;
-            if (at >= top && at < top + h) {
+            if (at >= _tops[i] && at < _tops[i + 1]) {
                 row = i;
                 break;
             }
-            top += h;
         }
         for (var i = 0; i < _hits.size(); i++) {
             var hit = (_hits as Array)[i] as Array;
@@ -92,10 +161,7 @@ class SectionView extends WatchUi.View {
         if (_rows == null || _hits.size() == 0) {
             return false;
         }
-        var tops = [0] as Array<Number>;
-        for (var i = 0; i < _rows.size(); i++) {
-            tops.add(tops[i] + (((_rows as Array)[i] as Array)[4] as Number));
-        }
+        var tops = _tops;
         var band = _bottom - _top;
         for (var i = 0; i < _hits.size(); i++) {
             var hit = (_hits as Array)[i] as Array;
@@ -122,7 +188,7 @@ class SectionView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         var size = dc.getHeight();
         _top = size * 56 / 454;
-        _bottom = System.getDeviceSettings().screenShape == System.SCREEN_SHAPE_RECTANGLE
+        _bottom = Ui.rect
             ? size - size * 16 / 454 : size - _top;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
@@ -141,26 +207,25 @@ class SectionView extends WatchUi.View {
         var right = cx + _column / 2 - _pad;
         dc.setClip(0, _top, w, _bottom - _top);
 
-        // Row tops, then the cards behind the rows.
-        var ys = new [_rows.size() + 1] as Array<Number>;
-        ys[0] = _top - _offset;
-        for (var i = 0; i < _rows.size(); i++) {
-            ys[i + 1] = ys[i] + (((_rows as Array)[i] as Array)[4] as Number);
-        }
+        // The cards, then the rows over them; only what is on the screen.
+        var from = _top - _offset;
         for (var i = 0; i < _cards.size(); i++) {
             var c = (_cards as Array)[i] as Array;
-            var a = ys[c[0] as Number];
-            var b = ys[c[1] as Number];
+            var a = from + _tops[c[0] as Number];
+            var b = from + _tops[c[1] as Number];
             if (b > _top && a < _bottom) {
                 dc.setColor(c[2] as Number, Graphics.COLOR_TRANSPARENT);
                 dc.fillRoundedRectangle(x0, a, _column, b - a, px(18));
             }
         }
         for (var i = 0; i < _rows.size(); i++) {
+            var y = from + _tops[i];
+            if (y >= _bottom) {
+                break;
+            }
             var r = (_rows as Array)[i] as Array;
-            var y = ys[i];
             var h = r[4] as Number;
-            if (y + h <= _top || y >= _bottom || (r[0] as String).length() == 0) {
+            if (y + h <= _top || (r[0] as String).length() == 0) {
                 continue;
             }
             var mid = y + h / 2;
@@ -231,8 +296,10 @@ class SectionView extends WatchUi.View {
         }
         space(40);
         _height = 0;
+        _tops = [0] as Array<Number>;
         for (var i = 0; i < _rows.size(); i++) {
             _height += ((_rows as Array)[i] as Array)[4] as Number;
+            _tops.add(_height);
         }
     }
 
@@ -395,6 +462,14 @@ class SectionDelegate extends WatchUi.BehaviorDelegate {
 
     function onPreviousPage() as Boolean {
         _view.scroll(-1);
+        return true;
+    }
+
+    // Connect IQ 3.3 and up; the older watches have no touchscreen anyway.
+    (:fullcolor)
+    function onDrag(evt as WatchUi.DragEvent) as Boolean {
+        var t = evt.getType();
+        _view.drag(t == WatchUi.DRAG_TYPE_START, t == WatchUi.DRAG_TYPE_STOP, evt.getCoordinates()[1]);
         return true;
     }
 

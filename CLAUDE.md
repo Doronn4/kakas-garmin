@@ -8,9 +8,9 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
 - `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 245 Music, 265, 265S,
   645 Music, 745, 945 and 965,
   the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
-  (the event now or next, and what is open), a home screen (a card with the event now or next, and
-  tiles for open items and messages), the day's schedule as a native menu, and a scrolling screen
-  for each tile.
+  (the event now or next, and what is open), a home screen (the event now or next, open items and
+  messages, in five styles to pick from), the day's schedule as a native menu, and a scrolling
+  screen for the other two.
 
 Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 `garmin/resources/settings/properties.xml`; keep it there).
@@ -187,24 +187,32 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   every 15 minutes.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   glance's texts (`nextLine`, `alsoLine`, `countsLine`, `counts`, `isOver`, `old`). `current()`
-  picks the events to show first, for the glance, the home card and the schedule alike: all that are
+  picks the events to show first, for the glance, the home screen and the schedule alike: all that are
   on now (events can overlap), the first to end first; else the next, with any that start with it.
   Every screen reads the day's events through `events()`, which leaves out prayers if the user hid
   them in the watch's menu (Storage `noPray`, off by default). The site has no field for them, so
   `isPrayer()` goes by the title, and keeps an event when in doubt.
+  `summary()` and `events()` are kept in memory until `drop()`: reading Storage on every draw made
+  scrolling slow. Whatever saves a summary must call `drop()`.
 - `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
   the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
   A new device needs its numbers added there.
 - `MainView.mc`: pairing (it sends the `/w?pair=` link to the phone with
   `Communications.openWebPage`; a tap or START sends it again), network calls (summary, pairing,
-  unpairing), the home screen (`drawEvent`, `drawPair` for two events at once, `drawTile`), the `Ui` module (colours, fonts, drawn icons, badges), and
-  `HebMenu` (the menu: refresh, prayers on or off, disconnect).
+  unpairing), when to fetch (see Bluetooth below), the `Ui` module (colours, fonts, drawn icons, badges), and
+  `HebMenu` (the menu: refresh, the home screen's style, prayers on or off, disconnect).
+- `HomeView.mc`: draws the home screen in one of five styles (`RING`, `LIST`, `DIAL`, `BLOCKS`,
+  `CARDS`; Storage `style`), and says what is at a tap (`at()`). Laid out for 416 px. The default is
+  `RING`, and `CARDS` on the rectangle and on the watches with few colours. Every style must show:
+  one event on now, two at once, more ("+1"), the next one, two starting together, none, a long
+  name, and a note in the clock's place.
 - `ScheduleView.mc`: today's events as a `CustomMenu`, so the firmware scrolls and snaps it like
   the watch's own menus. An item's `dc` reaches the screen's right edge but not its left one.
   The Venu and vívoactive ignore the menu's `:focus` and open at the top, so there what is over
-  goes to the end of the list.
+  goes to the end of the list. The menu redraws its items on every scroll step, so `EventItem`
+  works out its lines once a minute (`layout()`) and `draw()` only draws them.
 - `SectionView.mc`: cards in a scrolling column (one event in full, open items with count chips,
-  messages that a tap opens in full).
+  messages that a tap opens in full). It follows the finger (`drag()`) and glides (`step()`).
 - `Rtl.mc`: Hebrew line wrapping (read the next section first).
 
 ### Hebrew and right-to-left text
@@ -226,22 +234,37 @@ The fonts are Heebo bitmap fonts (`resources/fonts/heb_{g,s,l,xl}`), made with
 is not in the repo. The glance font `heb_g` (28 px) is built with `full`, so English shows too. The
 font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
 
+`num` is digits and a colon only, for the ring style's big number (`make_font.py ... digits 700`).
+
 The PNGs must be opaque, white on black: the resource compiler reads a pixel's brightness, not its
 alpha. With white pixels and the shape in the alpha channel, `antialias="true"` did nothing and the
 text was jagged. The ones in `resources-small/` are still like that, on purpose (not antialiased).
 Shapes are smooth only after `Ui.smooth(dc)`, which every draw must call.
 
+### Bluetooth: never wait for it
+
+Requests go through the phone, which comes and goes. The screens always draw what is saved, and
+`MainView.tick()` (every 3 seconds) does the rest: it drops a request with no answer after 40
+seconds (`STUCK`), tries a failed one again after 15, 30, 60... seconds up to 5 minutes, fetches
+again after 5 minutes (`FRESH`), and right away when the phone is back. No request is sent without
+a phone (`Store.online()`), in the background either. A fetch the user did not ask for fails
+quietly. `Ui.version` goes up only when a summary has news (`same()`), so an open message stays
+open. A summary too large for the watch is asked for again with `lite=1`. To check: the
+simulator's Settings > Connection Type > BLE, and a mock server that never answers.
+
 ### Pitfalls found so far
 
 - **Taps vs START:** a `BehaviorDelegate` sends a tap to `onSelect` before `onTap`. The delegates
   return `false` from `onSelect`, so taps reach `onTap` and START reaches `onKey(KEY_ENTER)`.
+- **`System.getDeviceSettings()`** builds a large object: not in anything drawn often. `Ui.rect`,
+  `Ui.width` and `Ui.height` have the screen's.
 - **Watchdog:** the Venu 2 is slower, and building a screen can trip the watchdog ("Code Executed
   Too Long"). Keep per-character work small, and use `Rtl.split(..., max)` to stop once enough
   lines are wrapped.
 - **Screen sizes:** lay things out for 454 px and scale by `screen / 454` (416 px: the Venu 2
   and FR 265; 390 px: the vívoactive 5 and 6, FR 70, 165, 170; 360 px: the Venu 2S and FR 265S).
   The Venu Sq 2 is a 320x360 rectangle: check `screenShape` wherever the round edge is kept
-  clear (the home tiles, the section's card width, the glance's right edge).
+  clear (the home screen's `room()`, the section's card width, the glance's right edge).
 - **The older Forerunners** (245 Music, 645 Music, 745, 945, 945 LTE: 240 px, Connect IQ 3.2
   and 3.3, hence `minApiLevel` 3.2.0):
   - Fonts: half-size ones in `resources-small/` (`monkey.jungle` adds it for them). Section
