@@ -23,7 +23,7 @@ import {
   signedIn,
   type Account,
 } from './account';
-import { accountPage, consentPage, errorPage, helpPage, homePage, linkPage, page, signInPage, watchDone, watchPage } from './pages';
+import { accountPage, consentPage, errorPage, helpPage, homePage, linkPage, page, privacyPage, signInPage, watchDone, watchPage } from './pages';
 import { Rest, SupabaseAuthError, exchangeCode, googleAuthorizeUrl, refreshSession, s256, type SupabaseConfig, type SupabaseSession } from './supabase';
 import { buildServer } from './tools';
 import { pairLink, pairPoll, pairStart, summary as watchSummary, unpair } from './watch';
@@ -37,6 +37,7 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   GOOGLE_SIGN_IN?: string; // "on" shows a Google sign-in button (see above)
+  CONTACT_EMAIL?: string; // shown publicly on /privacy
 }
 
 /** A Claude grant's props. Grants from before accounts carried the session itself. */
@@ -180,6 +181,7 @@ const authHandler: ExportedHandler<Env> = {
       }
 
       if (url.pathname === '/help') return page('הסימנייה kk', helpPage(url.origin));
+      if (url.pathname === '/privacy') return page('פרטיות', privacyPage(env.CONTACT_EMAIL));
 
       // ---------- the watch ----------
       if (url.pathname === '/watch/pair/start' && req.method === 'POST') return pairStart(env, url.origin);

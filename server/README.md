@@ -42,6 +42,8 @@ npx wrangler deploy
 
 אחרי הפריסה, הכתובת של ה-connector היא `https://<כתובת-ה-worker>/mcp`.
 
+מדיניות הפרטיות היא בכתובת `/privacy`. כתובת האימייל שמופיעה בה (לציבור) היא `CONTACT_EMAIL` ב-`wrangler.jsonc`.
+
 ## הוספה ל-Claude
 
 1. ב-claude.ai (מהדפדפן): Settings ← Connectors ← Add custom connector.

@@ -185,6 +185,10 @@ assert.match(help, /javascript:/);
 assert.ok(help.includes(JSON.stringify(BASE).replace(/"/g, '&#34;')), 'the bookmark brings the session to this server');
 assert.match(help, /Android/);
 
+const privacy = await fetch(`${BASE}/privacy`); // the store listing links here: open to everyone
+assert.equal(privacy.status, 200);
+assert.match(await privacy.text(), /In English/);
+
 // Disconnect everything: Claude stops, and must connect again.
 await fetch(`${MOCK}/__config?expires_in=3600`);
 const off = await get(`${BASE}/`, { method: 'POST', body: new URLSearchParams({ do: 'all' }) });

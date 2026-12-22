@@ -51,7 +51,9 @@ every request refresh first. Pages also need a real browser check: the scripted 
   refresh tokens are single use, so only this object refreshes, one refresh at a time. Also the
   `__Host-kk` cookie that remembers a signed-in browser (KV `web:<sha256>`).
 - `src/pages.ts`: the Hebrew pages, including the `kk` bookmarklet and the `/help` page
-  (iPhone Safari, Android Chrome, desktop).
+  (iPhone Safari, Android Chrome, desktop). `/privacy` is the privacy policy that the store listing
+  links to: update it whenever what the server or the watch stores changes. Its contact address is
+  `CONTACT_EMAIL` in `wrangler.jsonc`.
 - `src/tools.ts`: the MCP tools. Their queries copy the site's own (`x-acting-company` header and the
   company/course filters).
 - `src/watch.ts`: pairing (`/watch/pair/start`, `/watch/pair/poll`, `/w`), `/watch/unpair`, and
@@ -161,6 +163,19 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   Unverified on a real watch: that it reads a `.SET` copied over USB. The simulator does
   (`%TEMP%\com.garmin.connectiq\GARMIN\APPS\SETTINGS`); it needs "Use Device HTTPS Requirements"
   off to reach a local `http` server.
+
+### Store apps: beta and public
+
+- Garmin tells a beta and a public app apart by the app ID, and a beta can't become public. The
+  ID in `manifest.xml` is the beta's (and the cable installer's). The public app's ID is in
+  `tools/build-store.ps1`: never change it. A watch treats the two as separate apps, each paired
+  on its own.
+- `tools/build-store.ps1` builds the beta's `.iq`; with `-Public`, the public app's. It writes
+  `manifest-public.xml` and `monkey-public.jungle` from the normal ones (git ignores them), so the
+  watch list and version stay in `manifest.xml`.
+- `store/`: the listing's texts and form values (`listing.md`) and its images, with made-up data.
+  Never put a real schedule in a store image. Submitting to the store is public: only when the
+  owner asks.
 
 ### Two builds: server (default) and direct
 
