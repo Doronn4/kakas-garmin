@@ -184,6 +184,21 @@ module Rtl {
         return cut(dc, s, font, width);
     }
 
+    // `s` on at most `max` lines, ready to draw; an ellipsis ends the last if there is more.
+    function few(dc as Dc, s as String, font, width as Number, max as Number) as Array<String> {
+        var lines = split(dc, s, font, width, max + 1);
+        var heb = hasHeb(s);
+        var out = [] as Array<String>;
+        for (var i = 0; i < lines.size() && i < max; i++) {
+            if (i == max - 1 && lines.size() > max) {
+                out.add(cut(dc, lines[i] + " " + lines[i + 1], font, width));
+            } else {
+                out.add(heb ? line(lines[i]) : lines[i]);
+            }
+        }
+        return out;
+    }
+
     // The first line of `s` within `width`, always with an ellipsis at its end.
     function cut(dc as Dc, s as String, font, width as Number) as String {
         var first = split(dc, s, font, width - dc.getTextWidthInPixels("…", font), 1)[0];

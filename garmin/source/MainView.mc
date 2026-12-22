@@ -1,5 +1,6 @@
-// The app's first screen: pairing while the watch has no token, else the home screen:
-// three tiles (today, what is open, messages), each opening its own screen (SectionView).
+// The app's first screen: pairing while the watch has no token, else the home screen: a big
+// card with the event on now (or next), which opens the day's schedule (ScheduleView), and
+// two tiles (what is open, messages), which open their own screens (SectionView).
 // This view also does the talking to the server: the summary, pairing and unpairing.
 import Toybox.Attention;
 import Toybox.Background;
@@ -30,6 +31,31 @@ module Ui {
             fl = WatchUi.loadResource(Rez.Fonts.HebL);
             fxl = WatchUi.loadResource(Rez.Fonts.HebXL);
         }
+    }
+
+    // Smooth edges for circles, lines and rounded corners: off unless asked for on every draw.
+    function smooth(dc as Dc) as Void {
+        if (Palette.SMOOTH && dc has :setAntiAlias) {
+            dc.setAntiAlias(true);
+        }
+    }
+
+    // Is the summary today's? If not, nothing in it is on now, or over.
+    function live() as Boolean {
+        var sum = Store.summary();
+        return sum != null && Store.today().equals(sum.get("day"));
+    }
+
+    // A length of time in minutes: "דקה", "38 דק׳", "שעה", "1:25 שע׳".
+    function span(n as Number) as String {
+        if (n == 1) {
+            return "דקה";
+        }
+        var nb = (0xA0 as Number).toChar().toString();  // keeps the number with its unit
+        if (n < 60) {
+            return n + nb + "דק׳";
+        }
+        return n == 60 ? "שעה" : (n / 60) + ":" + (n % 60).format("%02d") + nb + "שע׳";
     }
 
     // 0: a clock, 1: a ticked box, 2: a speech bubble; `r` is its half size.
@@ -77,6 +103,8 @@ class MainView extends WatchUi.View {
     private var _focus = 0;      // the tile picked with the buttons
     private var _tiles = [];     // [top, bottom] of each tile, for taps
     private var _direct = null;  // the direct build's fetch (Direct.mc) while it runs
+    private var _clock = null;   // redraws, for the time and the minutes left
+    private var _menu = null;    // the schedule, while it is open: a new summary refills it
 
     function initialize() {
         View.initialize();
@@ -84,6 +112,12 @@ class MainView extends WatchUi.View {
     }
 
     function onShow() as Void {
+        _menu = null;
+        if (_clock == null) {
+            // Runs while the app is open, so the schedule's minutes count down as well.
+            _clock = new Timer.Timer();
+            _clock.start(method(:tick), 15000, true);
+        }
         if (!Store.configured()) {
             _status = "צריך להגדיר כתובת שרת (ServerUrl) לפני הבנייה";
         } else if (!Store.linked()) {
@@ -100,6 +134,19 @@ class MainView extends WatchUi.View {
         if (_pair == null) {
             stopTimer();
         }
+    }
+
+    function tick() as Void {
+        WatchUi.requestUpdate();
+    }
+
+    // A new summary, or an error: every open screen is out of date.
+    private function changed() as Void {
+        Ui.version++;
+        if (_menu != null) {
+            (_menu as ScheduleMenu).fill();
+        }
+        WatchUi.requestUpdate();
     }
 
     // ---------- network ----------
@@ -148,8 +195,7 @@ class MainView extends WatchUi.View {
         } else {
             _status = errorText(code);
         }
-        Ui.version++;
-        WatchUi.requestUpdate();
+        changed();
     }
 
     // The direct build's fetch is done: Direct saved the summary itself.
@@ -157,8 +203,7 @@ class MainView extends WatchUi.View {
         _busy = false;
         _direct = null;
         _status = err;
-        Ui.version++;
-        WatchUi.requestUpdate();
+        changed();
     }
 
     function busy() as Boolean {
@@ -304,8 +349,14 @@ class MainView extends WatchUi.View {
             return;
         }
         _focus = i;
-        var v = new SectionView(i);
-        WatchUi.pushView(v, new SectionDelegate(v, self), WatchUi.SLIDE_LEFT);
+        if (i == 0) {
+            var m = new ScheduleMenu();
+            _menu = m;
+            WatchUi.pushView(m, new ScheduleDelegate(self), WatchUi.SLIDE_LEFT);
+            return;
+        }
+        var v = new SectionView(i, null);
+        WatchUi.pushView(v, new SectionDelegate(v, self, 1), WatchUi.SLIDE_LEFT);
     }
 
     function openFocused() as Void {
@@ -328,6 +379,7 @@ class MainView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
+        Ui.smooth(dc);
         if (_pair != null) {
             drawPairing(dc);
         } else {
@@ -344,27 +396,10 @@ class MainView extends WatchUi.View {
         var sum = Store.summary();
         _tiles = [];
 
-        dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, k * 50 / 454, Ui.fl, Rtl.line("קקסיה"), c);
-
-        // Under the name: refreshing, when it was updated (orange if long ago), or a problem.
-        var st = null;
-        var color = Graphics.COLOR_LT_GRAY;
-        if (_busy) {
-            st = "מרענן…";
-        } else if (_status != null && sum != null) {
-            st = _status;
-            color = Ui.WARN;
-        } else if (sum != null && sum.get("upd") instanceof String) {
-            st = (Store.old(sum) ? "לא עודכן מאז " : "עודכן ") + sum.get("upd");
-            color = Store.old(sum) ? Ui.WARN : Graphics.COLOR_LT_GRAY;
-        }
-        if (st != null) {
-            dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, k * 89 / 454, Ui.fs, Rtl.fit(dc, st, Ui.fs, k * 260 / 454), c);
-        }
         if (sum == null) {
             // Nothing to show yet: the problem (or "loading") in the middle, in full.
+            dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, k * 70 / 454, Ui.fl, Rtl.line("קקסיה"), c);
             if (_status != null) {
                 var lines = Rtl.wrap(dc, _status, Ui.fs, k * 300 / 454);
                 var y = cy - lines.size() * 19 + 19;
@@ -376,76 +411,190 @@ class MainView extends WatchUi.View {
             return;
         }
 
-        var stale = !Store.today().equals(sum.get("day"));
+        // On top the time, or in its place a problem or how old the data is (orange).
+        var clock = System.getClockTime();
+        var st = clock.hour.format("%02d") + ":" + clock.min.format("%02d");
+        var color = Graphics.COLOR_LT_GRAY;
+        if (_busy) {
+            st = "מרענן…";
+        } else if (_status != null) {
+            st = _status;
+            color = Ui.WARN;
+        } else if (Store.old(sum)) {
+            st = "לא עודכן מאז " + sum.get("upd");
+            color = Ui.WARN;
+        }
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, k * 36 / 454, Ui.fs, Rtl.fit(dc, st, Ui.fs, k * 220 / 454), c);
+
+        // The card of the event, then the two tiles.
+        drawEvent(dc, sum, k * 62 / 454, k * 182 / 454);
+        var open = Store.num(sum, "inq") + Store.num(sum, "lt") + Store.num(sum, "dt") + Store.num(sum, "mb") + Store.num(sum, "pl") + Store.num(sum, "fm");
+        var th = k * 62 / 454;
+        drawTile(dc, 1, k * 252 / 454, th, "לטיפול", open);
+        drawTile(dc, 2, k * 322 / 454, th, "הודעות", Store.list(sum, "msg").size());
+    }
+
+    // A card's half width: what the round screen allows at the card's far edge. A rectangle
+    // (the Venu Sq 2) has no edge to keep clear of.
+    private function half(dc as Dc, y0 as Number, y1 as Number) as Number {
+        var k = dc.getHeight();
+        var cy = k / 2;
+        var r = dc.getWidth() / 2;
+        var d = 0;
+        if (System.getDeviceSettings().screenShape != System.SCREEN_SHAPE_RECTANGLE) {
+            d = (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
+        }
+        var h = Math.sqrt(r * r - d * d).toNumber() - k * 12 / 454;
+        return h > k * 178 / 454 ? k * 178 / 454 : h;
+    }
+
+    // Card `i` from y0, `h` high; the one picked with the buttons has an outline.
+    private function drawCard(dc as Dc, i as Number, y0 as Number, h as Number, rad as Number, fill as Number, line as Number) as Number {
+        var cx = dc.getWidth() / 2;
+        var hw = half(dc, y0, y0 + h);
+        _tiles.add([y0, y0 + h]);
+        dc.setColor(fill, Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(cx - hw, y0, 2 * hw, h, rad);
+        if (i == _focus) {
+            dc.setColor(line, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(3);
+            dc.drawRoundedRectangle(cx - hw, y0, 2 * hw, h, rad);
+            dc.setPenWidth(1);
+        }
+        return hw;
+    }
+
+    // The event on now: its name, when it ends, how long is left, and a bar of how much of it
+    // has passed. With none on, the next one, and in how long it starts. Two at once: drawPair.
+    private function drawEvent(dc as Dc, sum as Dictionary, y0 as Number, h as Number) as Void {
+        var k = dc.getHeight();
+        var cx = dc.getWidth() / 2;
         var now = Store.nowMinutes();
-        var ev = Store.list(sum, "ev");
-        var left = 0;
-        if (!stale) {
-            for (var i = 0; i < ev.size(); i++) {
-                if (!Store.isOver(ev[i] as Array, now)) {
-                    left++;
+        var ev = Store.today().equals(sum.get("day")) ? Store.list(sum, "ev") : [];
+        var top = Store.current(ev, now);
+        var on = top.size() > 0 && Store.isNow(ev[top[0]] as Array, now);
+        var hw = drawCard(dc, 0, y0, h, k * 26 / 454, on ? Palette.CARD_NOW : Palette.CARD, on ? Ui.NOW : Ui.ACCENT);
+        var pad = k * 16 / 454;
+        var tw = 2 * (hw - pad);
+        var tr = cx + hw - pad;
+        var just = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
+        if (top.size() == 0) {
+            // No more today, or no news of today yet: the glance's words for it.
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            var lines = Rtl.wrap(dc, Store.nextLine(sum), Ui.fs, tw);
+            var lh = dc.getFontHeight(Ui.fs) * 38 / 45;
+            for (var j = 0; j < lines.size(); j++) {
+                dc.drawText(cx, y0 + h / 2 + (2 * j + 1 - lines.size()) * lh / 2, Ui.fs, lines[j], Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            }
+            return;
+        }
+        if (top.size() > 1) {
+            drawPair(dc, ev, top, now, y0, h, tr, tw);
+            return;
+        }
+        var e = ev[top[0]] as Array;
+        var start = Store.minutes(e[0]);
+        var end = Store.minutes(e[1]);
+        var bar = on && end > start ? k * 24 / 454 : 0; // the bar, and the space over it
+
+        // The name: large if it fits on a line, else small, on two lines if there is room.
+        var row = dc.getFontHeight(Ui.fs) * 37 / 45;
+        var big = dc.getFontHeight(Ui.fl) * 46 / 59;
+        var name = e[2] as String;
+        var lines = [] as Array<String>;
+        var font = Ui.fl;
+        var nh = big;
+        if (Rtl.split(dc, name, Ui.fl, tw, 2).size() <= 1) {
+            lines.add(Rtl.fit(dc, name, Ui.fl, tw));
+        } else {
+            font = Ui.fs;
+            nh = row;
+            lines = Rtl.few(dc, name, Ui.fs, tw, 4 * row + bar <= h ? 2 : 1);
+        }
+        var y = y0 + (h - bar - lines.size() * nh - 2 * row) / 2;
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        for (var j = 0; j < lines.size(); j++) {
+            dc.drawText(tr, y + nh / 2, font, lines[j], just);
+            y += nh;
+        }
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(tr, y + row / 2, Ui.fs, Rtl.fit(dc, Schedule.when(dc, e, on, tw), Ui.fs, tw), just);
+        y += row;
+        dc.setColor(on ? Ui.NOW : Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(tr, y + row / 2, Ui.fs, Schedule.leftIn(dc, e, now, tw), just);
+        if (bar > 0) {
+            // Fills from the right, as Hebrew reads.
+            var bh = k * 8 / 454;
+            var by = y0 + h - k * 24 / 454;
+            var full = tw * (now - start) / (end - start);
+            dc.setColor(Palette.TRACK, Graphics.COLOR_TRANSPARENT);
+            dc.fillRoundedRectangle(tr - tw, by, tw, bh, bh / 2);
+            if (full >= bh) {
+                dc.setColor(Ui.NOW, Graphics.COLOR_TRANSPARENT);
+                dc.fillRoundedRectangle(tr - full, by, full, bh, bh / 2);
+            }
+        }
+    }
+
+    // Two events at once, one over the other: the name of each, and under it when it ends (at
+    // the right) and how long is left (at the left); for two that start together, when they
+    // start and in how long. "+1" by the second name: there are more, all in the schedule.
+    private function drawPair(dc as Dc, ev as Array, top as Array<Number>, now as Number, y0 as Number, h as Number, tr as Number, tw as Number) as Void {
+        var k = dc.getHeight();
+        var right = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
+        var left = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
+        var pad = k * 6 / 454;
+        var row = (h - 4 * pad) / 4;
+        for (var i = 0; i < 2; i++) {
+            var e = ev[top[i]] as Array;
+            var on = Store.isNow(e, now);
+            var y = y0 + pad + i * (h / 2 - pad / 2) + row / 2 + pad / 2;
+            var w = tw;
+            if (i == 1) {
+                dc.setColor(on ? Palette.TRACK : Palette.DIM, Graphics.COLOR_TRANSPARENT);
+                dc.fillRectangle(tr - tw, y0 + h / 2 - 1, tw, 2);
+                if (top.size() > 2) {
+                    var more = "+" + (top.size() - 2);
+                    w -= dc.getTextWidthInPixels(more, Ui.fs) + pad;
+                    dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+                    dc.drawText(tr - tw, y, Ui.fs, more, left);
                 }
             }
-        }
-        var next = Store.nextLine(sum);
-        var open = Store.num(sum, "inq") + Store.num(sum, "lt") + Store.num(sum, "dt") + Store.num(sum, "mb") + Store.num(sum, "pl") + Store.num(sum, "fm");
-        var msgs = Store.list(sum, "msg");
-        var msg = "אין הודעות";
-        if (msgs.size() > 0) {
-            var m = msgs[0] as Array;
-            msg = m[0] instanceof String && (m[0] as String).length() > 0 ? m[0] as String : m[1] as String;
-        }
-        var tiles = [
-            ["היום", next, next.find("עכשיו") == 0 ? Ui.NOW : Graphics.COLOR_LT_GRAY, left, 0],
-            ["לטיפול", Store.counts(sum), Graphics.COLOR_LT_GRAY, open, 1],
-            ["הודעות", msg, Graphics.COLOR_LT_GRAY, msgs.size(), 2]
-        ];
-
-        // Three tiles, each as wide as the round screen allows at its far edge. A rectangle
-        // (the Venu Sq 2) has no edge to keep clear of.
-        var th = k * 80 / 454;
-        var gap = k * 9 / 454;
-        var top = k * 116 / 454;
-        var rad = cx;
-        var round = System.getDeviceSettings().screenShape != System.SCREEN_SHAPE_RECTANGLE;
-        for (var i = 0; i < 3; i++) {
-            var t = tiles[i] as Array;
-            var y0 = top + i * (th + gap);
-            var y1 = y0 + th;
-            var d = !round ? 0 : (y0 - cy).abs() > (y1 - cy).abs() ? (y0 - cy).abs() : (y1 - cy).abs();
-            var half = Math.sqrt(rad * rad - d * d).toNumber() - k * 14 / 454;
-            if (half > k * 178 / 454) {
-                half = k * 178 / 454;
-            }
-            var x0 = cx - half;
-            var x1 = cx + half;
-            _tiles.add([y0, y1]);
-            var focused = i == _focus;
-            dc.setColor(focused ? Palette.CARD_FOCUS : Palette.CARD, Graphics.COLOR_TRANSPARENT);
-            dc.fillRoundedRectangle(x0, y0, x1 - x0, th, th / 4);
-            if (focused) {
-                dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
-                dc.setPenWidth(3);
-                dc.drawRoundedRectangle(x0, y0, x1 - x0, th, th / 4);
-                dc.setPenWidth(1);
-            }
-            // The icon at the right (where Hebrew starts), the count at the left.
-            var ix = x1 - th / 2;
-            var iy = y0 + th / 2;
-            Ui.icon(dc, t[4] as Number, ix, iy, th * 22 / 100, Ui.ACCENT);
-            var n = t[3] as Number;
-            var textLeft = x0 + th / 4;
-            if (n > 0) {
-                Ui.badge(dc, x0 + th / 2, iy, th * 24 / 100, n, t[4] == 0 ? Ui.NOW : Ui.ACCENT);
-                textLeft = x0 + th;
-            }
-            var tr = ix - th / 2 + th / 10;
-            var tw = tr - textLeft;
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(tr, y0 + th * 32 / 100, Ui.fl, Rtl.fit(dc, t[0] as String, Ui.fl, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
-            dc.setColor(t[2] as Number, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(tr, y0 + th * 74 / 100, Ui.fs, Rtl.fit(dc, t[1] as String, Ui.fs, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(tr, y, Ui.fs, Rtl.fit(dc, e[2] as String, Ui.fs, w), right);
+            y += row;
+            var end = Store.minutes(e[1]);
+            var a = on ? (end >= 0 ? Schedule.times(["", e[1]]) : "עכשיו") : e[0] as String;
+            var b = on ? (end >= 0 ? Ui.span(end - now) : "") : "בעוד " + Ui.span(Store.minutes(e[0]) - now);
+            // Without "עד" or "בעוד" where the two would touch: the font is as large on a small screen.
+            if (dc.getTextWidthInPixels(Rtl.unglue(a + b), Ui.fs) + 2 * pad > tw) {
+                if (on) {
+                    a = end >= 0 ? e[1] as String : a;
+                } else {
+                    b = Ui.span(Store.minutes(e[0]) - now);
+                }
+            }
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(tr, y, Ui.fs, Rtl.fit(dc, a, Ui.fs, tw), right);
+            dc.setColor(on ? Ui.NOW : Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(tr - tw, y, Ui.fs, Rtl.fit(dc, b, Ui.fs, tw), left);
         }
+    }
+
+    // The icon at the right (where Hebrew starts), then the name; the count at the left.
+    private function drawTile(dc as Dc, i as Number, y0 as Number, th as Number, name as String, n as Number) as Void {
+        var cx = dc.getWidth() / 2;
+        var hw = drawCard(dc, i, y0, th, th / 3, i == _focus ? Palette.CARD_FOCUS : Palette.CARD, Ui.ACCENT);
+        var iy = y0 + th / 2;
+        var ix = cx + hw - th * 6 / 10;
+        Ui.icon(dc, i, ix, iy, th * 26 / 100, Ui.ACCENT);
+        if (n > 0) {
+            Ui.badge(dc, cx - hw + th * 6 / 10, iy, th * 30 / 100, n, Ui.ACCENT);
+        }
+        var tr = ix - th * 6 / 10;
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(tr, iy, Ui.fl, Rtl.fit(dc, name, Ui.fl, tr - (cx - hw + th)), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     private function drawPairing(dc as Dc) as Void {

@@ -8,8 +8,9 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
 - `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 245 Music, 265, 265S,
   645 Music, 745, 945 and 965,
   the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
-  (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
-  and a scrolling screen for each tile.
+  (the event now or next, and what is open), a home screen (a card with the event now or next, and
+  tiles for open items and messages), the day's schedule as a native menu, and a scrolling screen
+  for each tile.
 
 Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 `garmin/resources/settings/properties.xml`; keep it there).
@@ -185,16 +186,22 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 - `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
   every 15 minutes.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
-  glance's texts (`nextLine`, `countsLine`, `counts`, `isOver`, `old`).
+  glance's texts (`nextLine`, `alsoLine`, `countsLine`, `counts`, `isOver`, `old`). `current()`
+  picks the events to show first, for the glance, the home card and the schedule alike: all that are
+  on now (events can overlap), the first to end first; else the next, with any that start with it.
 - `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
   the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
   A new device needs its numbers added there.
 - `MainView.mc`: pairing (it sends the `/w?pair=` link to the phone with
   `Communications.openWebPage`; a tap or START sends it again), network calls (summary, pairing,
-  unpairing), the home tiles, the `Ui` module (colours, fonts, drawn icons, badges), and
+  unpairing), the home screen (`drawEvent`, `drawPair` for two events at once, `drawTile`), the `Ui` module (colours, fonts, drawn icons, badges), and
   `HebMenu` (the refresh and disconnect menu).
-- `SectionView.mc`: one section as cards in a scrolling column (events with time chips, open items
-  with count chips, messages that a tap opens in full).
+- `ScheduleView.mc`: today's events as a `CustomMenu`, so the firmware scrolls and snaps it like
+  the watch's own menus. An item's `dc` reaches the screen's right edge but not its left one.
+  The Venu and vívoactive ignore the menu's `:focus` and open at the top, so there what is over
+  goes to the end of the list.
+- `SectionView.mc`: cards in a scrolling column (one event in full, open items with count chips,
+  messages that a tap opens in full).
 - `Rtl.mc`: Hebrew line wrapping (read the next section first).
 
 ### Hebrew and right-to-left text
@@ -215,6 +222,11 @@ The fonts are Heebo bitmap fonts (`resources/fonts/heb_{g,s,l,xl}`), made with
 `tools/make_font.py`. The TTF is `Heebo[wght].ttf` from github.com/google/fonts (ofl/heebo), and it
 is not in the repo. The glance font `heb_g` (28 px) is built with `full`, so English shows too. The
 font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
+
+The PNGs must be opaque, white on black: the resource compiler reads a pixel's brightness, not its
+alpha. With white pixels and the shape in the alpha channel, `antialias="true"` did nothing and the
+text was jagged. The ones in `resources-small/` are still like that, on purpose (not antialiased).
+Shapes are smooth only after `Ui.smooth(dc)`, which every draw must call.
 
 ### Pitfalls found so far
 

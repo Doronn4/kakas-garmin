@@ -36,9 +36,11 @@ for ch, l, t, w, h, adv in glyphs:
     row_h = max(row_h, h)
 H = y + row_h + pad
 
-img = Image.new('RGBA', (W, H), (255, 255, 255, 0))
-mask = Image.new('L', (W, H), 0)
-draw = ImageDraw.Draw(mask)
+# White on black, with no transparency: the resource compiler takes a pixel's brightness as its
+# coverage. White pixels with the coverage in the alpha channel all came out solid, so
+# antialias="true" did nothing and the letters had jagged edges.
+img = Image.new('L', (W, H), 0)
+draw = ImageDraw.Draw(img)
 lines = []
 for (ch, l, t, w, h, adv), (px, py) in zip(glyphs, places):
     if w and h:
@@ -46,7 +48,6 @@ for (ch, l, t, w, h, adv), (px, py) in zip(glyphs, places):
     lines.append(
         f'char id={ord(ch)} x={px} y={py} width={w} height={h} xoffset={l} yoffset={ascent + t} xadvance={adv} page=0 chnl=15'
     )
-img.putalpha(mask)
 img.save(f'{out}/{name}.png')
 with open(f'{out}/{name}.fnt', 'w', encoding='utf-8') as f:
     f.write(f'info face="{name}" size={size} bold=0 italic=0 charset="" unicode=1 stretchH=100 smooth=1 aa=1 padding=0,0,0,0 spacing={pad},{pad}\n')

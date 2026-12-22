@@ -1,5 +1,5 @@
 // The glance: the event now or next ("10:00 שיעור ניווט"), and under it what is open
-// ("פניות 1 · משימות 2"). Right-aligned, in Hebrew.
+// ("פניות 1 · משימות 2"), or the other event when two are on at once. Right-aligned, in Hebrew.
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
@@ -22,10 +22,13 @@ class KakasGlance extends WatchUi.GlanceView {
         var h = dc.getHeight();
         var sum = Store.glance();
         var next = Store.nextLine(sum);
-        var second = Store.countsLine(sum);
+        // Two events at once: the second line is the other one, not what is open.
+        var also = Store.alsoLine(sum);
+        var second = also.length() > 0 ? also : Store.countsLine(sum);
         var just = Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER;
         // What is on now is green, as on the page.
-        if (next.find("עכשיו") == 0) {
+        var on = next.find("עכשיו") == 0;
+        if (on) {
             dc.setColor(0x5BD67A, Graphics.COLOR_TRANSPARENT);
         }
         // The glance is a rectangle at the top of the round screen: its right end is
@@ -39,7 +42,7 @@ class KakasGlance extends WatchUi.GlanceView {
         var r2 = right(w, h * 3 / 4);
         dc.drawText(r1, h / 3, _font, Rtl.fit(dc, next, _font, r1), just);
         // An old summary says so in the second line, in orange.
-        dc.setColor(Store.old(sum) ? 0xFF8A65 : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(Store.old(sum) ? 0xFF8A65 : (on && also.length() > 0 ? 0x5BD67A : Graphics.COLOR_LT_GRAY), Graphics.COLOR_TRANSPARENT);
         dc.drawText(r2, h * 3 / 4, _font, Rtl.fit(dc, second, _font, r2), just);
     }
 

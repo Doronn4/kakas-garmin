@@ -203,18 +203,65 @@ module Store {
         }
         var now = nowMinutes();
         var ev = list(sum, "ev");
+        var top = current(ev, now);
+        if (top.size() > 0) {
+            var e = ev[top[0]] as Array;
+            return (isNow(e, now) ? "עכשיו: " : e[0] + " ") + e[2];
+        }
+        return "אין עוד אירועים";
+    }
+
+    // The glance's second line when two events are on at once (or start together): the other
+    // one, "וגם: …". "" if there is none, or the data is old, which matters more.
+    function alsoLine(sum) as String {
+        if (sum == null || !linked() || !today().equals(sum.get("day")) || old(sum)) {
+            return "";
+        }
+        var ev = list(sum, "ev");
+        var top = current(ev, nowMinutes());
+        return top.size() < 2 ? "" : "וגם: " + (ev[top[1]] as Array)[2];
+    }
+
+    // The events to show first, as their places in `ev`: all that are on now, the first to end
+    // first (so what lasts all day comes last); if none is, the next one, with any that start
+    // at the same time. Empty if there are no more today.
+    function current(ev as Array, now as Number) as Array<Number> {
+        var on = [] as Array<Number>;
+        var next = [] as Array<Number>;
+        var first = 9999;
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             var start = minutes(e[0]);
-            var end = minutes(e[1]);
-            if (start >= 0 && start <= now && now < end) {
-                return "עכשיו: " + e[2];
+            if (start < 0 || isOver(e, now)) {
+                continue;
             }
-            if (start > now) {
-                return e[0] + " " + e[2];
+            if (start <= now) {
+                var at = on.size();
+                on.add(i);
+                while (at > 0 && endOf(ev[on[at - 1]] as Array) > endOf(e)) {
+                    on[at] = on[at - 1];
+                    at--;
+                }
+                on[at] = i;
+            } else if (start < first) {
+                first = start;
+                next = [i] as Array<Number>;
+            } else if (start == first) {
+                next.add(i);
             }
         }
-        return "אין עוד אירועים";
+        return on.size() > 0 ? on : next;
+    }
+
+    function isNow(e as Array, now as Number) as Boolean {
+        var start = minutes(e[0]);
+        return start >= 0 && start <= now && !isOver(e, now);
+    }
+
+    // When an event ends: an hour after its start if it does not say (as in isOver).
+    function endOf(e as Array) as Number {
+        var end = minutes(e[1]);
+        return end >= 0 ? end : minutes(e[0]) + 60;
     }
 
     function countsLine(sum) as String {
