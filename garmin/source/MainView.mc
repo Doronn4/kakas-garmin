@@ -73,14 +73,7 @@ module Ui {
 
     // A length of time in minutes: "דקה", "38 דק׳", "שעה", "1:25 שע׳".
     function span(n as Number) as String {
-        if (n == 1) {
-            return "דקה";
-        }
-        var nb = (0xA0 as Number).toChar().toString();  // keeps the number with its unit
-        if (n < 60) {
-            return n + nb + "דק׳";
-        }
-        return n == 60 ? "שעה" : (n / 60) + ":" + (n % 60).format("%02d") + nb + "שע׳";
+        return Store.span(n);
     }
 
     // 0: a clock, 1: a ticked box, 2: a speech bubble; `r` is its half size.

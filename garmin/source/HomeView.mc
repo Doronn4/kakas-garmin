@@ -237,7 +237,7 @@ class Home {
     }
 
     private function openCount() as Number {
-        return Store.num(_sum, "inq") + Store.num(_sum, "lt") + Store.num(_sum, "dt") + Store.num(_sum, "mb") + Store.num(_sum, "pl") + Store.num(_sum, "fm");
+        return Store.total(_sum);
     }
 
     // The bottom of most styles: how much is open and how many messages, each under half of

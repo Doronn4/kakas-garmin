@@ -136,7 +136,8 @@ module Store {
         }
     }
 
-    // The glance's keys, and today's events as [start, end, title]. A lite summary lacks some
+    // The glance's keys, and today's events as [start, end, title]: ten at most, without what is
+    // over and the end of a long title, since the older watches have 32 KB for a glance. A lite summary lacks some
     // counts (feedback, "mb"): those stay as the last full one had them that day.
     function glanceOf(d as Dictionary, prev as Dictionary?) as Dictionary {
         var g = {} as Dictionary<String, Object>;
@@ -153,9 +154,13 @@ module Store {
         }
         var ev = list(d, "ev");
         var out = [];
-        for (var i = 0; i < ev.size(); i++) {
+        var now = nowMinutes();
+        for (var i = 0; i < ev.size() && out.size() < 10; i++) {
             var e = ev[i] as Array;
-            out.add([e[0], e[1], e[2]]);
+            if (!isOver(e, now)) {
+                var name = e[2] as String;
+                out.add([e[0], e[1], name.length() > 40 ? name.substring(0, 40) : name]);
+            }
         }
         g.put("ev", out);
         return g;
@@ -294,7 +299,7 @@ module Store {
         return upd >= 0 && nowMinutes() - upd > 60;
     }
 
-    // The glance's two lines: the event now or next, and what is open.
+    // What the glance says when it has no event to show.
     function nextLine(sum) as String {
         if (!linked()) {
             return "פתחו כדי לחבר את הקקסיה";
@@ -302,28 +307,7 @@ module Store {
         if (sum == null) {
             return "ממתין לנתונים…";
         }
-        if (!today().equals(sum.get("day"))) {
-            return "ממתין לעדכון של היום…";
-        }
-        var now = nowMinutes();
-        var ev = events(sum);
-        var top = current(ev, now);
-        if (top.size() > 0) {
-            var e = ev[top[0]] as Array;
-            return (isNow(e, now) ? "עכשיו: " : e[0] + " ") + e[2];
-        }
-        return "אין עוד אירועים";
-    }
-
-    // The glance's second line when two events are on at once (or start together): the other
-    // one, "וגם: …". "" if there is none, or the data is old, which matters more.
-    function alsoLine(sum) as String {
-        if (sum == null || !linked() || !today().equals(sum.get("day")) || old(sum)) {
-            return "";
-        }
-        var ev = events(sum);
-        var top = current(ev, nowMinutes());
-        return top.size() < 2 ? "" : "וגם: " + (ev[top[1]] as Array)[2];
+        return today().equals(sum.get("day")) ? "אין עוד אירועים" : "ממתין לעדכון של היום…";
     }
 
     // The events to show first, as their places in `ev`: all that are on now, the first to end
@@ -357,6 +341,18 @@ module Store {
         return on.size() > 0 ? on : next;
     }
 
+    // A length of time in minutes: "דקה", "38 דק׳", "שעה", "1:25 שע׳".
+    function span(n as Number) as String {
+        if (n == 1) {
+            return "דקה";
+        }
+        var nb = (0xA0 as Number).toChar().toString();  // keeps the number with its unit
+        if (n < 60) {
+            return n + nb + "דק׳";
+        }
+        return n == 60 ? "שעה" : (n / 60) + ":" + (n % 60).format("%02d") + nb + "שע׳";
+    }
+
     function isNow(e as Array, now as Number) as Boolean {
         var start = minutes(e[0]);
         return start >= 0 && start <= now && !isOver(e, now);
@@ -368,21 +364,16 @@ module Store {
         return end >= 0 ? end : minutes(e[0]) + 60;
     }
 
-    function countsLine(sum) as String {
-        if (sum == null || !linked()) {
-            return "";
-        }
-        if (old(sum)) {
-            return "לא עודכן מאז " + sum.get("upd");
-        }
-        return counts(sum);
-    }
-
     // An event is over at its end, or an hour after its start if it has no end.
     function isOver(e as Array, now as Number) as Boolean {
         var start = minutes(e[0]);
         var end = minutes(e[1]);
         return (end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now);
+    }
+
+    // All that is open, in one number.
+    function total(sum) as Number {
+        return num(sum, "inq") + num(sum, "lt") + num(sum, "dt") + num(sum, "mb") + num(sum, "pl") + num(sum, "fm");
     }
 
     // How much is open: "פניות 1 · סקרים 3", or "אין משהו פתוח".

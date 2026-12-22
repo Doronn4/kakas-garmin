@@ -51,6 +51,8 @@ class KakasApp extends Application.AppBase {
         Store.drop();
         if (_view != null) {
             (_view as MainView).changed();
+        } else {
+            WatchUi.requestUpdate();    // the glance
         }
     }
 }

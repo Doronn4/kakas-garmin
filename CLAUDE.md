@@ -133,7 +133,7 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 - Simulator: start `<sdk>/bin/simulator.exe`, then run `monkeydo bin/kakas.prg fr965`. Use the same
   `.prg` path and device id for the other watches.
 - In the simulator, Ctrl+M shows memory use. The glance limit is 64 KB, and it currently uses about
-  11 KB.
+  18 KB (23.5 of 28 on the 240 px watches).
 - `System.println` from the app did not show in monkeydo's output, but the background service's does
   (redirect monkeydo's stdout to a file). Otherwise, draw on the screen.
 - Install on a watch: connect it by USB and copy the `.prg` to `Internal Storage\GARMIN\Apps`. The
@@ -186,7 +186,7 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 - `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
   every 15 minutes.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
-  glance's texts (`nextLine`, `alsoLine`, `countsLine`, `counts`, `isOver`, `old`). `current()`
+  texts they share (`nextLine`, `counts`, `total`, `span`, `isOver`, `old`). `current()`
   picks the events to show first, for the glance, the home screen and the schedule alike: all that are
   on now (events can overlap), the first to end first; else the next, with any that start with it.
   Every screen reads the day's events through `events()`, which leaves out prayers if the user hid
@@ -194,7 +194,9 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   `isPrayer()` goes by the title, and keeps an event when in doubt.
   `summary()` and `events()` are kept in memory until `drop()`: reading Storage on every draw made
   scrolling slow. Whatever saves a summary must call `drop()`.
-- `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
+- `Glance.mc`: the name of the event on now (bold) and how long is left, with a bar; or the next one;
+  or two at once (`two()` if both names fit, else the second as `+ name`). It redraws when the minute
+  changes and when the background brings data. The right edge comes from the round screen's geometry and
   the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
   A new device needs its numbers added there.
 - `MainView.mc`: pairing (it sends the `/w?pair=` link to the phone with
@@ -231,8 +233,9 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 
 The fonts are Heebo bitmap fonts (`resources/fonts/heb_{g,s,l,xl}`), made with
 `tools/make_font.py`. The TTF is `Heebo[wght].ttf` from github.com/google/fonts (ofl/heebo), and it
-is not in the repo. The glance font `heb_g` (28 px) is built with `full`, so English shows too. The
-font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
+is not in the repo. The glance font `heb_g` (28 px) is built with `full`, so English shows too, and so is
+`heb_gb` (30 px, weight 700), the event's name there. Both
+must stay glance-scoped (`scope="glance"` in `fonts.xml`).
 
 `num` is digits and a colon only, for the ring style's big number (`make_font.py ... digits 700`).
 
@@ -286,7 +289,13 @@ simulator's Settings > Connection Type > BLE, and a mock server that never answe
   (`resources-venu2/`), the vívoactive 5 56x56 (`resources-vivoactive5/`). The others share
   `resources-icon<size>/` (40, 54, 60, 61), each listed in `monkey.jungle`. The size is `launcherIcon` in the
   device's `compiler.json`.
-- **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`.
+  All are made from `tools/logo.png` with `tools/make_icon.py`, on a circle: round screens cut a
+  square's corners off in the glance list, and the Venu draws a ring around it.
+- **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`. On the 240 px
+  watches a busy day ran out of it, so `Store.glanceOf()` keeps ten events at most, none that is
+  over, with short names, and `Glance.mc` has lighter `(:fewcolor)` versions. Test changes there with
+  16 events and long names. Several simulators at once sometimes stop repainting their window: look
+  for the draws in the log, not only at the picture.
 
 ### Adding a device
 
