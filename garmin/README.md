@@ -31,6 +31,10 @@
 
 **יצירת ה-zip** (צריך את ה-SDK ומפתח המפתח, ראו למטה): `powershell -ExecutionPolicy Bypass -File garmin\tools\build-installer.ps1`. הקובץ נוצר ב-`garmin\dist\`, וה-zip לא נשמר ב-git. מתקין מהתיקייה `garmin\tools` (בלי zip) לוקח את הקבצים מ-`garmin\bin`.
 
+## חנות Connect IQ
+
+`powershell -ExecutionPolicy Bypass -File garmin\tools\build-store.ps1` בונה את החבילה (`.iq`) של אפליקציית הבטא, ועם `-Public` את זו של האפליקציה הציבורית. לשתיהן אותו קוד ומזהה אפליקציה שונה, ולכן השעון רואה בהן שתי אפליקציות נפרדות. הטקסטים, התמונות ומה שבודקים לפני הגשה נמצאים ב-[store/listing.md](store/listing.md).
+
 ## בנייה והתקנה ב-Windows (פעם אחת)
 
 1. **התקנת הכלים**

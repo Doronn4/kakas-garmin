@@ -59,7 +59,7 @@ ${opts.error ? `<p class="err">${escape(opts.error)}</p>` : ''}
 <li>מאשרים, וחוזרים לכאן לבד.</li></ol>
 <p><strong>עוד אין לך את הסימנייה?</strong> <a href="/help">ככה שומרים אותה</a> (פעם אחת, כדקה).</p>
 ${opts.google ? '<p><a class="btn no" href="/signin/google">או: התחברות עם Google</a></p>' : ''}
-<p class="muted">הסימנייה מעבירה את ההתחברות מהאתר לשרת הזה, ולכן האתר בדפדפן הזה מתנתק. מתחברים אליו מחדש כרגיל.</p>`;
+<p class="muted">הסימנייה מעבירה את ההתחברות מהאתר לשרת הזה, ולכן האתר בדפדפן הזה מתנתק. מתחברים אליו מחדש כרגיל. <a href="/privacy">מה נשמר, ואיך מוחקים</a>.</p>`;
 }
 
 /** /link: the bookmark lands here with the session in #t=; post it, out of the address bar. */
@@ -146,8 +146,39 @@ export function homePage(origin: string): string {
 <p>השרת הזה מציג את הקקסיה, לקריאה בלבד, בשעון Garmin וב-Claude.</p>
 <ul><li><a href="/signin?next=%2F">התחברות</a> (פעם אחת בכל דפדפן)</li>
 <li><a href="/help">הסימנייה <code>kk</code>: שמירה והפעלה</a></li>
-<li><a href="/w">חיבור שעון בהקלדת קוד</a></li></ul>
+<li><a href="/w">חיבור שעון בהקלדת קוד</a></li>
+<li><a href="/privacy">פרטיות</a></li></ul>
 <p class="muted">כתובת ה-connector ל-Claude: <code>${escape(origin)}/mcp</code></p>`;
+}
+
+/** /privacy: what the server keeps. The app store asks for it; keep it true when that changes. */
+export function privacyPage(contact?: string): string {
+  const mail = contact && `<a href="mailto:${escape(contact)}">${escape(contact)}</a>`;
+  return `<h1>פרטיות</h1>
+<p>Kakas מציג את המידע שלך מ-kakas.org בשעון Garmin, ואם בחרת בכך גם ב-Claude. לקריאה בלבד: הוא לא משנה דבר באתר. זה פרויקט עצמאי וחינמי, בלי פרסומות ובלי כלי מעקב. עודכן: 22.12.2026.</p>
+<h2>מה השרת שומר</h2>
+<ul><li>השם, כתובת האימייל ומזהה המשתמש שלך ב-kakas.org.</li>
+<li>ההתחברות שלך ל-kakas.org (טוקנים, לא סיסמה). היא נותנת גישה לחשבון, והשרת משתמש בה רק כדי לקרוא.</li>
+<li>רשומות של השעונים, הדפדפנים וחיבורי Claude שחיברת, ועוגיות שזוכרות את הדפדפן.</li></ul>
+<h2>מה השרת לא שומר</h2>
+<p>הלו"ז, המשימות, הפניות, הסקרים, הטפסים וההודעות נקראים מ-kakas.org בכל בקשה, עוברים דרך השרת ולא נשמרים בו.</p>
+<h2>מה השעון שומר</h2>
+<p>את הסיכום האחרון, טוקן חיבור וההגדרות. האפליקציה לא קוראת נתוני בריאות, כושר או מיקום. "ניתוק" בתפריט מוחק מהשעון את החיבור.</p>
+<h2>למי המידע עובר</h2>
+<ul><li>לשעון, דרך אפליקציית Garmin Connect בטלפון.</li>
+<li>ל-Claude (Anthropic), רק אם חיברת אותו, ורק מה ש-Claude מבקש.</li>
+<li>השרת פועל אצל Cloudflare, ששומרת לזמן קצר יומנים טכניים של בקשות (למשל שעה, כתובת הדף ושגיאות). ייתכן שהעיבוד נעשה מחוץ לישראל.</li></ul>
+<p>המידע לא נמכר, ולא נמסר לאף אחד אחר.</p>
+<h2>מחיקה</h2>
+<p>ב<a href="/">דף החשבון</a>, "ניתוק הכול" מוחק מהשרת את ההתחברות, את השם ואת האימייל, ומנתק את השעונים ואת Claude. עשויות להישאר רשומות טכניות של חיבורים ישנים (מזהה המשתמש, ובחיבור ל-Claude גם השם), שלא נותנות גישה למידע.${mail ? ' אפשר לבקש למחוק גם אותן.' : ''}</p>
+${mail ? `<h2>יצירת קשר</h2><p>לשאלות, לעיון במידע ולמחיקה: ${mail}</p>` : ''}
+<div lang="en" dir="ltr"><h2>In English</h2>
+<p>Kakas shows your own kakas.org data on a Garmin watch and, if you connect it, in Claude. It is read-only, free, and has no ads or tracking.</p>
+<ul><li><strong>Kept on the server:</strong> your kakas.org name, email and user ID, your kakas.org session (tokens, never a password), records of the watches, browsers and Claude connections you linked, and cookies that remember your browser.</li>
+<li><strong>Not kept on the server:</strong> your schedule, tasks, inquiries, polls, forms and messages. They are read on each request and passed on.</li>
+<li><strong>Kept on the watch:</strong> the latest summary, a pairing token and the settings. The app reads no health, fitness or location data.</li>
+<li><strong>Who receives data:</strong> your watch, through Garmin Connect; Anthropic, only if you connect Claude; and Cloudflare, which hosts the server and keeps short-lived technical logs. Nothing is sold or given to anyone else.</li>
+<li><strong>Deleting it:</strong> "ניתוק הכול" (disconnect everything) on the <a href="/">account page</a> deletes your session, name and email. Technical records of old connections may remain (your user ID, and for Claude also your name); they give no access to data.${mail ? ` To have them deleted too, or for any question, write to ${mail}.` : ''}</li></ul></div>`;
 }
 
 export function errorPage(msg: string): string {
