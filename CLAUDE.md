@@ -189,13 +189,16 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   glance's texts (`nextLine`, `alsoLine`, `countsLine`, `counts`, `isOver`, `old`). `current()`
   picks the events to show first, for the glance, the home card and the schedule alike: all that are
   on now (events can overlap), the first to end first; else the next, with any that start with it.
+  Every screen reads the day's events through `events()`, which leaves out prayers if the user hid
+  them in the watch's menu (Storage `noPray`, off by default). The site has no field for them, so
+  `isPrayer()` goes by the title, and keeps an event when in doubt.
 - `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
   the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
   A new device needs its numbers added there.
 - `MainView.mc`: pairing (it sends the `/w?pair=` link to the phone with
   `Communications.openWebPage`; a tap or START sends it again), network calls (summary, pairing,
   unpairing), the home screen (`drawEvent`, `drawPair` for two events at once, `drawTile`), the `Ui` module (colours, fonts, drawn icons, badges), and
-  `HebMenu` (the refresh and disconnect menu).
+  `HebMenu` (the menu: refresh, prayers on or off, disconnect).
 - `ScheduleView.mc`: today's events as a `CustomMenu`, so the firmware scrolls and snaps it like
   the watch's own menus. An item's `dc` reaches the screen's right edge but not its left one.
   The Venu and vívoactive ignore the menu's `:focus` and open at the top, so there what is over

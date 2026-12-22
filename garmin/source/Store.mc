@@ -181,6 +181,71 @@ module Store {
         return v instanceof Array ? v : [];
     }
 
+    // The day's events to show: all of them, or without the prayers if the user hid those (in
+    // the watch's menu). What is saved always has them, so turning it back is immediate.
+    function events(sum) as Array {
+        var ev = list(sum, "ev");
+        if (!prayersHidden()) {
+            return ev;
+        }
+        var out = [];
+        for (var i = 0; i < ev.size(); i++) {
+            if (!isPrayer(ev[i] as Array)) {
+                out.add(ev[i]);
+            }
+        }
+        return out;
+    }
+
+    function prayersHidden() as Boolean {
+        return Application.Storage.getValue("noPray") == true;
+    }
+
+    function hidePrayers(hide as Boolean) as Void {
+        Application.Storage.setValue("noPray", hide);
+    }
+
+    // The site does not mark prayers, so they are told by the title. When in doubt an event
+    // stays: a prayer shown is better than a lesson missed.
+    function isPrayer(e as Array) as Boolean {
+        if (!(e[2] instanceof String)) {
+            return false;
+        }
+        var t = e[2] as String;
+        if (t.find("תפיל") != null || t.find("שחרית") != null) {
+            // Not a meal with a prayer, a lesson about one, or what comes after one.
+            var keep = ["ארוח", "שיעור", "אחרי", "לאחר"];
+            for (var i = 0; i < keep.size(); i++) {
+                if (t.find(keep[i]) != null) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        // These have other meanings too (a moderator, Arabic), so they must be the whole title:
+        // "מנחה", "מנחה וערבית", "ערבית 19:30".
+        if (t.length() > 24) {
+            return false;
+        }
+        var chars = t.toCharArray();
+        var word = "";
+        var found = "";
+        for (var i = 0; i <= chars.size(); i++) {
+            var c = i < chars.size() ? chars[i].toNumber() : 0;
+            if (c >= 0x5D0 && c <= 0x5EA) {
+                word += chars[i];
+            } else if (word.length() > 0) {
+                if (!word.equals("מנחה") && !word.equals("ערבית") && !word.equals("וערבית") && !word.equals("מעריב") && !word.equals("ומעריב")) {
+                    return false;
+                }
+                found = found.length() == 0 ? word : "+";
+                word = "";
+            }
+        }
+        // "ערבית" alone before the afternoon is an Arabic lesson.
+        return found.length() > 0 && !(found.equals("ערבית") && minutes(e[0]) < 960);
+    }
+
     // Today's summary, but more than an hour old (the phone has not been reachable).
     function old(sum) as Boolean {
         if (sum == null || !today().equals(sum.get("day"))) {
@@ -202,7 +267,7 @@ module Store {
             return "ממתין לעדכון של היום…";
         }
         var now = nowMinutes();
-        var ev = list(sum, "ev");
+        var ev = events(sum);
         var top = current(ev, now);
         if (top.size() > 0) {
             var e = ev[top[0]] as Array;
@@ -217,7 +282,7 @@ module Store {
         if (sum == null || !linked() || !today().equals(sum.get("day")) || old(sum)) {
             return "";
         }
-        var ev = list(sum, "ev");
+        var ev = events(sum);
         var top = current(ev, nowMinutes());
         return top.size() < 2 ? "" : "וגם: " + (ev[top[1]] as Array)[2];
     }

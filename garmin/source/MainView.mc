@@ -141,7 +141,7 @@ class MainView extends WatchUi.View {
     }
 
     // A new summary, or an error: every open screen is out of date.
-    private function changed() as Void {
+    function changed() as Void {
         Ui.version++;
         if (_menu != null) {
             (_menu as ScheduleMenu).fill();
@@ -471,7 +471,7 @@ class MainView extends WatchUi.View {
         var k = dc.getHeight();
         var cx = dc.getWidth() / 2;
         var now = Store.nowMinutes();
-        var ev = Store.today().equals(sum.get("day")) ? Store.list(sum, "ev") : [];
+        var ev = Store.today().equals(sum.get("day")) ? Store.events(sum) : [];
         var top = Store.current(ev, now);
         var on = top.size() > 0 && Store.isNow(ev[top[0]] as Array, now);
         var hw = drawCard(dc, 0, y0, h, k * 26 / 454, on ? Palette.CARD_NOW : Palette.CARD, on ? Ui.NOW : Ui.ACCENT);
@@ -685,11 +685,14 @@ module HebMenu {
         return menu;
     }
 
-    // Refresh and disconnect, from the home screen (depth 0) or a section (depth 1).
+    // Refresh, prayers on or off, and disconnect, from the home screen (depth 0) or a section (depth 1).
     function settings(view as MainView, depth as Number) as Void {
-        WatchUi.pushView(
-            // The direct build has no pairing to undo: its login is built in.
-            make("קקסיה", Mode.DIRECT ? [[:refresh, "רענון", null]] : [[:refresh, "רענון", null], [:unpair, "ניתוק השעון", Ui.WARN]]),
+        var items = [[:refresh, "רענון", null],
+            [:prayers, Store.prayersHidden() ? "הצג תפילות" : "הסתר תפילות", null]];
+        if (!Mode.DIRECT) {     // the direct build has no pairing to undo: its login is built in
+            items.add([:unpair, "ניתוק השעון", Ui.WARN]);
+        }
+        WatchUi.pushView(make("קקסיה", items),
             new KakasMenuDelegate(view, depth), WatchUi.SLIDE_UP);
     }
 }
@@ -729,7 +732,7 @@ class HebItem extends WatchUi.CustomMenuItem {
         var h = dc.getHeight();
         // The menu marks the focused item itself.
         dc.setColor(_color != null ? _color as Number : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
+        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 3 / 4),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
@@ -749,6 +752,10 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
         if (id == :refresh) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             _view.refresh();
+        } else if (id == :prayers) {
+            Store.hidePrayers(!Store.prayersHidden());
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
+            _view.changed();
         } else if (id == :unpair) {
             // Asked first, with "cancel" on top.
             WatchUi.switchToView(

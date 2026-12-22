@@ -82,7 +82,7 @@ class ScheduleMenu extends WatchUi.CustomMenu {
     }
 
     private function events() as Array {
-        var ev = Store.list(Store.summary(), "ev");
+        var ev = Store.events(Store.summary());
         var keys = System.getDeviceSettings().inputButtons;
         if (!Ui.live() || (keys & System.BUTTON_INPUT_UP) != 0) {
             return ev;
