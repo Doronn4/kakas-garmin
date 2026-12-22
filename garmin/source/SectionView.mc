@@ -219,7 +219,7 @@ class SectionView extends WatchUi.View {
         _hits = [];
         _fh = dc.getFontHeight(Ui.fs);
         _lh = dc.getFontHeight(Ui.fl);
-        var sum = Store.summary();
+        var sum = Ui.summary();
         var titles = ["היום", "לטיפול", "הודעות"];
         var title = titles[_sec] as String;
         if (_sec == 0 && sum != null && !Store.today().equals(sum.get("day"))) {

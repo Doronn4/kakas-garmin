@@ -10,6 +10,7 @@ import Toybox.Time.Gregorian;
 (:background, :glance)
 module Store {
     const REFRESH_SECONDS = 900;
+    var stamp = 0;   // bumped when the stored summary changes, so the app knows to read it again
 
     function server() as String {
         var url = Application.Properties.getValue("ServerUrl");
@@ -70,6 +71,7 @@ module Store {
     // (today only, no lists), and "gl" the little the glance shows. "evs" is the whole day's
     // events, since the lite summary has only those still to come.
     function forget() as Void {
+        stamp++;
         Application.Storage.deleteValue("sum");
         Application.Storage.deleteValue("lite");
         Application.Storage.deleteValue("gl");
@@ -121,6 +123,7 @@ module Store {
 
     // A summary from the server. Neither save loads the full one: the background could not.
     function save(d as Dictionary, lite as Boolean) as Void {
+        stamp++;
         var ev = list(d, "ev");
         var all = [] as Array;
         for (var i = 0; i < ev.size(); i++) {

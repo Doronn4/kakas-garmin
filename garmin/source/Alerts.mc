@@ -1,7 +1,8 @@
 // Alerts before events and the morning brief. They come from the background run: the watch
 // buzzes and asks whether to open the app, with a line like "Event at 10:00, in 5 min".
 // The Venu 2 has no notifications API, so this is Background.requestApplicationWake. Its
-// prompt is in the system font, which has no Hebrew: the event's name shows in the app.
+// prompt is in the system font. Where that has Hebrew ("sysHeb", see Look) it names the event;
+// elsewhere it is in English, and the event's name shows in the app.
 // The next background run is set for just before the next alert (or the brief), or in 15
 // minutes, whichever comes first.
 import Toybox.Application;
@@ -38,7 +39,7 @@ module Alerts {
             var start = Store.minutes(first[0]);
             if (now >= start - BRIEF_BEFORE && now < start) {
                 Application.Storage.setValue("briefDone", today);
-                return "Good morning! First event: " + first[0];
+                return hebrew() ? "בוקר טוב · " + first[0] + " " + first[2] : "Good morning! First event: " + first[0];
             }
         }
         var lead = Store.alertLead();
@@ -52,10 +53,17 @@ module Alerts {
                 }
                 done.add([e[0], "", e[2]]);
                 Application.Storage.setValue("alerted", { "day" => today, "ev" => done });
+                if (hebrew()) {
+                    return (until == 0 ? "מתחיל עכשיו: " : "בעוד " + until + " דק׳: ") + e[2];
+                }
                 return "Event at " + e[0] + (until == 0 ? ", now" : ", in " + until + " min");
             }
         }
         return null;
+    }
+
+    function hebrew() as Boolean {
+        return Application.Storage.getValue("sysHeb") == true;
     }
 
     // Today's events already alerted, as [start, "", title] for Store.find().

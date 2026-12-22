@@ -27,8 +27,7 @@ class KakasApp extends Application.AppBase {
     function getInitialView() as [Views] or [Views, InputDelegates] {
         Store.takeInstalled();
         Alerts.scheduleNext();
-        var view = new MainView();
-        return [view, new MainDelegate(view)];
+        return Look.start();
     }
 
     (:typecheck(disableBackgroundCheck))
@@ -42,9 +41,10 @@ class KakasApp extends Application.AppBase {
         return [new KakasService()];
     }
 
-    // The background already saved what it fetched; just redraw.
+    // The background already saved what it fetched: read it again and redraw.
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
     function onBackgroundData(data as PersistableType) as Void {
+        Store.stamp++;
         WatchUi.requestUpdate();
     }
 }

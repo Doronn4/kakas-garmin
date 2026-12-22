@@ -209,9 +209,16 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   next background run: just before the next alert, else in 15 minutes, never sooner than 5 minutes
   after the last run (the system throws otherwise). With alerts and the brief both off, it is the
   plain 15-minute `Duration` as before. It reads the day's events from `evs`, not
-  the full summary, and its text has no Hebrew, since the wake prompt is built-in UI. The settings
+  the full summary. The wake prompt is built-in UI, so its text is in Hebrew only where the system
+  font has it (`sysHeb` in Storage, set by `Look.start()`). The settings
   (`sAlert`, `sSkip`, `sBrief` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
 - `Timeline.mc`: the day as coloured blocks on an hour scale, from the menu's "ציר זמן".
+- `Native.mc`: the Venu 2's home screen, menus and timeline, in the system font and `Menu2`:
+  drawing the cards made a real Venu 2 lag. `NativeView` extends `MainView`, which still does the
+  pairing and the network. `Look.start()` picks the look: `monkey.jungle` lists the watches with it
+  (`excludeAnnotations`: `cards` or `native`), and on those it also checks on the watch that the
+  system font has Hebrew, and shows the cards if not. The simulator's font has none, so there the
+  cards show: set `heb` to true in `Look.start()` to see the native layout, without its Hebrew.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   glance's texts (`nextLine`, `countsLine`, `counts`, `isOver`, `old`).
 - `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
@@ -234,7 +241,7 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   Hebrew and English runs and emits them in reverse order.
 - A no-break space (U+00A0) keeps two words on one line (`"עד" + nbsp + time`). `unglue()` draws it
   as a normal space, because the fonts have no glyph for it.
-- The system font has no Hebrew. Never put Hebrew in `Menu2`, `Confirmation`, or other built-in UI.
+- The system font has no Hebrew on most watches (`Native.mc` runs only where it does). Elsewhere never put Hebrew in `Menu2`, `Confirmation`, or other built-in UI.
   Use `HebMenu` (a `CustomMenu` drawn with our fonts) or draw it yourself.
 
 ### Fonts
@@ -248,6 +255,8 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
 
 - **Taps vs START:** a `BehaviorDelegate` sends a tap to `onSelect` before `onTap`. The delegates
   return `false` from `onSelect`, so taps reach `onTap` and START reaches `onKey(KEY_ENTER)`.
+- **Drawing is slow on the Venu 2:** never read storage in `onUpdate`. Use `Ui.summary()`, which reads
+  it again only when `Store.stamp` changes, and `Ui.fit()`, which remembers `Rtl.fit()`'s results.
 - **Watchdog:** the Venu 2 is slower, and building a screen can trip the watchdog ("Code Executed
   Too Long"). Keep per-character work small, and use `Rtl.split(..., max)` to stop once enough
   lines are wrapped.

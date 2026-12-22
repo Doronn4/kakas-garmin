@@ -3,7 +3,10 @@ project.manifest = manifest.xml
 # mode/direct-src and mode/direct instead.
 base.sourcePath = source;mode/server
 # The card colours (source/Palette.mc): the full set, but the older Forerunners' below.
-base.excludeAnnotations = fewcolor
+base.excludeAnnotations = fewcolor;native
+# The look (source/Native.mc): cards in our own fonts, or on the Venu 2 the watch's own
+# menus and font, if that font has Hebrew (checked on the watch; cards if not).
+venu2.excludeAnnotations = fewcolor;cards
 
 # Launcher icons, shared by the watches whose icon is the same size (compiler.json's
 # launcherIcon). resources-venu2 (70 px) and resources-vivoactive5 (56 px) are picked by name.
@@ -26,8 +29,8 @@ fr645m.resourcePath = $(fr645m.resourcePath);resources-small;resources-icon40
 fr745.resourcePath = $(fr745.resourcePath);resources-small;resources-icon40
 fr945.resourcePath = $(fr945.resourcePath);resources-small;resources-icon40
 fr945lte.resourcePath = $(fr945lte.resourcePath);resources-small;resources-icon40
-fr245m.excludeAnnotations = fullcolor
-fr645m.excludeAnnotations = fullcolor
-fr745.excludeAnnotations = fullcolor
-fr945.excludeAnnotations = fullcolor
-fr945lte.excludeAnnotations = fullcolor
+fr245m.excludeAnnotations = fullcolor;native
+fr645m.excludeAnnotations = fullcolor;native
+fr745.excludeAnnotations = fullcolor;native
+fr945.excludeAnnotations = fullcolor;native
+fr945lte.excludeAnnotations = fullcolor;native

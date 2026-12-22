@@ -24,6 +24,34 @@ module Ui {
     var fl = null;
     var fxl = null;
     var version = 0;     // bumped on every new summary, so the screens rebuild
+    var _sum = null;     // the summary as last read, and Store.stamp then
+    var _stamp = -1;
+    var _fits = {};      // fit()'s results
+
+    // Store.summary(), read from storage only when it has changed: it is up to three stored
+    // parts to load and merge, too slow to do on every draw. Not to be changed by the caller.
+    function summary() as Dictionary? {
+        if (_stamp != Store.stamp) {
+            _sum = Store.summary();
+            _stamp = Store.stamp;
+        }
+        return _sum as Dictionary?;
+    }
+
+    // Rtl.fit(), remembered: it goes over the text letter by letter, and the screens draw the
+    // same few lines again and again.
+    function fit(dc as Dc, s as String, font, width as Number) as String {
+        var key = (font == fl ? "l" : "s") + width + s;
+        var r = _fits.get(key);
+        if (r == null) {
+            if (_fits.size() >= 40) {
+                _fits = {};
+            }
+            r = Rtl.fit(dc, s, font, width);
+            _fits.put(key, r);
+        }
+        return r as String;
+    }
 
     // An event's colour by its kind (ev[4], from the server's kind()).
     function kindColor(e as Array) as Number {
@@ -83,10 +111,10 @@ module Ui {
 }
 
 class MainView extends WatchUi.View {
-    private var _status = null;  // an error, or "loading", instead of / above the data
-    private var _pair = null;    // the server's answer to pair/start
+    protected var _status = null;  // an error, or "loading", instead of / above the data
+    protected var _pair = null;    // the server's answer to pair/start
     private var _timer = null;
-    private var _busy = false;
+    protected var _busy = false;
     private var _last = 0;       // when the summary was last asked for (seconds)
     private var _focus = 0;      // the tile picked with the buttons
     private var _tiles = [];     // [top, bottom] of each tile, for taps
@@ -94,7 +122,6 @@ class MainView extends WatchUi.View {
 
     function initialize() {
         View.initialize();
-        Ui.load();
     }
 
     function onShow() as Void {
@@ -129,7 +156,7 @@ class MainView extends WatchUi.View {
         }
         _busy = true;
         _last = Time.now().value();
-        if (Store.summary() == null) {
+        if (Ui.summary() == null) {
             _status = "טוען…";
         }
         WatchUi.requestUpdate();
@@ -300,7 +327,7 @@ class MainView extends WatchUi.View {
     // ---------- input ----------
 
     function ready() as Boolean {
-        return _pair == null && Store.summary() != null;
+        return _pair == null && Ui.summary() != null;
     }
 
     function move(dir as Number) as Void {
@@ -351,16 +378,20 @@ class MainView extends WatchUi.View {
         }
     }
 
-    private function drawHome(dc as Dc) as Void {
+    protected function drawHome(dc as Dc) as Void {
+        Ui.load();
         var w = dc.getWidth();
         var k = dc.getHeight();          // laid out for 454 px, scaled to the screen
         var cx = w / 2;
         var cy = k / 2;
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-        var sum = Store.summary();
+        var sum = Ui.summary();
         _tiles = [];
 
         ring(dc, sum);
+        if (sum != null) {
+            dots(dc);
+        }
         dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, k * 50 / 454, Ui.fl, Rtl.line("קקסיה"), c);
 
@@ -378,7 +409,7 @@ class MainView extends WatchUi.View {
         }
         if (st != null) {
             dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, k * 89 / 454, Ui.fs, Rtl.fit(dc, st, Ui.fs, k * 260 / 454), c);
+            dc.drawText(cx, k * 89 / 454, Ui.fs, Ui.fit(dc, st, Ui.fs, k * 260 / 454), c);
         }
         if (sum == null) {
             // Nothing to show yet: the problem (or "loading") in the middle, in full.
@@ -459,14 +490,33 @@ class MainView extends WatchUi.View {
             var tr = ix - th / 2 + th / 10;
             var tw = tr - textLeft;
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(tr, y0 + th * 32 / 100, Ui.fl, Rtl.fit(dc, t[0] as String, Ui.fl, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(tr, y0 + th * 32 / 100, Ui.fl, Ui.fit(dc, t[0] as String, Ui.fl, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
             dc.setColor(t[2] as Number, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(tr, y0 + th * 74 / 100, Ui.fs, Rtl.fit(dc, t[1] as String, Ui.fs, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(tr, y0 + th * 74 / 100, Ui.fs, Ui.fit(dc, t[1] as String, Ui.fs, tw), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
         }
     }
 
+    // Under the tiles, on a touchscreen: three dots that open the menu, which is otherwise only
+    // on a held button.
+    private function dots(dc as Dc) as Void {
+        if (!System.getDeviceSettings().isTouchScreen) {
+            return;
+        }
+        var k = dc.getHeight();
+        var r = k * 5 / 454;
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        for (var i = -1; i <= 1; i++) {
+            dc.fillCircle(dc.getWidth() / 2 + i * r * 4, k * 408 / 454, r);
+        }
+    }
+
+    // Whether a tap at `y` is on the dots.
+    function onDots(y as Number) as Boolean {
+        return ready() && _tiles.size() == 3 && y >= (((_tiles as Array)[2] as Array)[1] as Number);
+    }
+
     // Along the screen's edge: how far into the event now we are, in its kind's colour.
-    private function ring(dc as Dc, sum) as Void {
+    protected function ring(dc as Dc, sum) as Void {
         if (sum == null || !Store.today().equals(sum.get("day"))) {
             return;
         }
@@ -500,6 +550,7 @@ class MainView extends WatchUi.View {
     }
 
     private function drawPairing(dc as Dc) as Void {
+        Ui.load();
         var cx = dc.getWidth() / 2;
         var k = dc.getHeight();          // laid out for 454 px, scaled to the screen
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
@@ -558,7 +609,11 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onTap(evt as WatchUi.ClickEvent) as Boolean {
-        _view.open(_view.tileAt(evt.getCoordinates()[1]));
+        var y = evt.getCoordinates()[1];
+        if (_view.onDots(y)) {
+            return onMenu();
+        }
+        _view.open(_view.tileAt(y));
         return true;
     }
 
@@ -623,7 +678,7 @@ class MenuTitle extends WatchUi.Drawable {
     function draw(dc as Dc) as Void {
         dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
         var w = dc.getWidth();
-        dc.drawText(w / 2, dc.getHeight() * 2 / 3, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
+        dc.drawText(w / 2, dc.getHeight() * 2 / 3, _font, Ui.fit(dc, _text, _font, w * 2 / 3),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
@@ -645,7 +700,7 @@ class HebItem extends WatchUi.CustomMenuItem {
         var h = dc.getHeight();
         // The menu marks the focused item itself.
         dc.setColor(_color != null ? _color as Number : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 5 / 6),
+        dc.drawText(w / 2, h / 2, _font, Ui.fit(dc, _text, _font, w * 5 / 6),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }

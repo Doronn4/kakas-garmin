@@ -24,7 +24,16 @@ class TimelineView extends WatchUi.View {
     }
 
     private function events() as Array {
-        return Store.list(Store.summary(), _today ? "ev" : "ev2");
+        return Store.list(Ui.summary(), _today ? "ev" : "ev2");
+    }
+
+    // The font, and a title cut to its block: NativeTimeline has the watch's own.
+    protected function font() as FontType {
+        return Ui.fs as FontType;
+    }
+
+    protected function text(dc as Dc, s as String, width as Number, height as Number) as String {
+        return Ui.fit(dc, s, Ui.fs, width);
     }
 
     function scroll(mins as Number) as Void {
@@ -60,6 +69,7 @@ class TimelineView extends WatchUi.View {
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
+        var f = font();
 
         var top = h * 16 / 100;
         var bottom = h * 88 / 100;
@@ -69,7 +79,7 @@ class TimelineView extends WatchUi.View {
         var x1 = w * 84 / 100;
 
         dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h * 8 / 100, Ui.fs, Rtl.line(_today ? "היום" : "מחר"), c);
+        dc.drawText(w / 2, h * 8 / 100, f, text(dc, _today ? "היום" : "מחר", w / 2, h / 6), c);
 
         // The hours.
         for (var m = _start - _start % 60 + 60; m < _start + SPAN; m += 60) {
@@ -77,13 +87,13 @@ class TimelineView extends WatchUi.View {
             dc.setColor(0x2A2A2A, Graphics.COLOR_TRANSPARENT);
             dc.drawLine(x0, y, x1, y);
             dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(xHours, y, Ui.fs, (m / 60).format("%02d") + ":00", c);
+            dc.drawText(xHours, y, f, (m / 60).format("%02d") + ":00", c);
         }
 
         // The events. Two that overlap share the width.
         var ev = events();
         var colEnd = [-1, -1];
-        var lineH = dc.getFontHeight(Ui.fs);
+        var lineH = dc.getFontHeight(f);
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             var s = Store.minutes(e[0]);
@@ -112,7 +122,7 @@ class TimelineView extends WatchUi.View {
             dc.fillRoundedRectangle(bx, y0 + 1, bw, bh, 4);
             if (bh >= lineH) {
                 dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-                dc.drawText(bx + bw - 6, y0 + 1 + bh / 2, Ui.fs, Rtl.fit(dc, e[2] as String, Ui.fs, bw - 12),
+                dc.drawText(bx + bw - 6, y0 + 1 + bh / 2, f, text(dc, e[2] as String, bw - 12, bh),
                     Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
             }
         }
@@ -129,7 +139,7 @@ class TimelineView extends WatchUi.View {
         }
         if (ev.size() == 0) {
             dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w / 2, h / 2, Ui.fs, Rtl.line(_today ? "אין אירועים היום" : "אין עדיין לו\"ז למחר"), c);
+            dc.drawText(w / 2, h / 2, f, text(dc, _today ? "אין אירועים היום" : "אין עדיין לו\"ז למחר", x1 - x0, h / 3), c);
         }
     }
 }
