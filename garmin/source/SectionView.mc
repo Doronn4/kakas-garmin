@@ -15,7 +15,10 @@ class SectionView extends WatchUi.View {
     private var _lh = 59;        // the title font's
 
     private var _sec as Number;
-    private var _event;          // section 0's event
+    private var _event;          // the event of section 0
+    private var _day = null;     // its day, if that is not the summary's: the title
+    private var _today = false;  // and if that day is today
+    private var _minute = -1;    // the one its time left is from
     private var _column = 300;   // card width, centred on the round screen (454 px)
     private var _pad = 14;       // text inset inside a card
     // Rows: [text in display order, font, colour, justification, height, inset from the
@@ -45,6 +48,12 @@ class SectionView extends WatchUi.View {
         // take all of it but the margins and the scroll arc.
         _column = Ui.rect ? sw * 17 / 20 : sw * 300 / 454;
         _pad = sw * 14 / 454;
+    }
+
+    // Section 0 for an event of another day (the timeline's).
+    function ofDay(name as String, today as Boolean) as Void {
+        _day = name;
+        _today = today;
     }
 
     // ---------- input ----------
@@ -193,7 +202,9 @@ class SectionView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         Ui.smooth(dc);
-        if (_rows == null || _ver != Ui.version) {
+        var minute = Store.nowMinutes();
+        if (_rows == null || _ver != Ui.version || (_sec == 0 && minute != _minute)) {
+            _minute = minute;
             if (_ver != Ui.version) {
                 _open = {};
             }
@@ -288,7 +299,7 @@ class SectionView extends WatchUi.View {
         _lh = dc.getFontHeight(Ui.fl);
         var sum = Saved.summary();
         var titles = ["אירוע", "לטיפול", "הודעות"];
-        add(dc, titles[_sec] as String, Ui.fl, Ui.ACCENT, Graphics.TEXT_JUSTIFY_CENTER, 0);
+        add(dc, _day != null ? _day as String : titles[_sec] as String, Ui.fl, Ui.ACCENT, Graphics.TEXT_JUSTIFY_CENTER, 0);
         space(8);
         if (_sec == 0) {
             event(dc, _event as Array);
@@ -311,12 +322,12 @@ class SectionView extends WatchUi.View {
     // The whole name, the times, how long is left (or until it starts) and the place.
     private function event(dc as Dc, e as Array) as Void {
         var now = Store.nowMinutes();
-        var live = Ui.live();
+        var live = _day != null ? _today : Ui.live();
         var on = live && Store.isNow(e, now);
         var right = Graphics.TEXT_JUSTIFY_RIGHT;
         var first = _rows.size();
         space(10);
-        add(dc, e[2] as String, Ui.fs, Graphics.COLOR_WHITE, right, 0);
+        add(dc, e[2] as String, large(dc, e[2] as String) ? Ui.fl : Ui.fs, Graphics.COLOR_WHITE, right, 0);
         var times = Schedule.times(e);
         if (times.length() > 0) {
             add(dc, times, Ui.fs, Graphics.COLOR_LT_GRAY, right, 0);
@@ -331,6 +342,18 @@ class SectionView extends WatchUi.View {
         }
         space(10);
         _cards.add([first, _rows.size(), on ? Palette.CARD_NOW : Palette.CARD, e.size() > 4 ? Ui.kindColor(e) : null]);
+    }
+
+    // Does a name fit in the large font: on three lines at most, and no word cut?
+    private function large(dc as Dc, name as String) as Boolean {
+        var wide = _column - 2 * _pad;
+        var words = Rtl.words(name);
+        for (var i = 0; i < words.size(); i++) {
+            if (dc.getTextWidthInPixels(words[i], Ui.fl) > wide) {
+                return false;
+            }
+        }
+        return Rtl.split(dc, name, Ui.fl, wide, 4).size() <= 3;
     }
 
     private function open(dc as Dc, sum as Dictionary) as Void {
@@ -356,7 +379,7 @@ class SectionView extends WatchUi.View {
             var head = Rtl.wrap(dc, kd[0] as String, Ui.fs, wide - px(COUNT_W));
             for (var j = 0; j < head.size(); j++) {
                 _rows.add([head[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, px(40), px(COUNT_W),
-                    j == 0 ? n.toString() : null, Ui.ACCENT, Graphics.COLOR_BLACK]);
+                    j == 0 ? (n > 99 ? "99" : n.toString()) : null, Ui.ACCENT, Graphics.COLOR_BLACK]);
             }
             if (kd[2] != null) {
                 var items = Store.list(sum, kd[2] as String);

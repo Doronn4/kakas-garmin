@@ -32,7 +32,7 @@ module Schedule {
     // The line under the name: the times, and the place if both fit in `width`. Once the event
     // is on, only its end matters.
     function when(dc as Dc, e as Array, on as Boolean, width as Number) as String {
-        var s = on && Store.minutes(e[1]) >= 0 ? times(["", e[1]]) : times(e);
+        var s = on && Store.end(e) >= 0 ? times(["", e[1]]) : times(e);
         var p = place(e);
         if (p.length() == 0) {
             return s;
@@ -44,7 +44,7 @@ module Schedule {
     // "עוד 38 דק׳ לסיום", "מתחיל בעוד 12 דק׳"; "עכשיו" if it has no end; "" once over.
     function left(e as Array, now as Number) as String {
         var start = Store.minutes(e[0]);
-        var end = Store.minutes(e[1]);
+        var end = Store.end(e);
         if (start < 0 || Store.isOver(e, now)) {
             return "";
         }

@@ -221,6 +221,18 @@ class MainView extends WatchUi.View {
         }
     }
 
+    // The background saved a summary: as after a fetch, the open screens change only if it has
+    // news, so that a message being read stays open.
+    function reload() as Void {
+        var was = Store._sum;
+        Store.drop();
+        if (was == null || !same(Saved.summary(), was)) {
+            changed();
+        } else {
+            WatchUi.requestUpdate();
+        }
+    }
+
     // A new summary: every open screen is out of date.
     function changed() as Void {
         Ui.version++;
@@ -291,8 +303,9 @@ class MainView extends WatchUi.View {
             // Rebuilds the open screens only if there is news, so a message being read stays
             // open and the schedule stays where it was.
             var news = !same(data, Saved.summary());
-            Store.save(data, _lite);
-            Alerts.scheduleNext();
+            if (Saved.keep(data, _lite, news)) {
+                Alerts.scheduleNext();
+            }
             succeeded(news);
         } else if (code == 401) {
             _asked = false;
@@ -581,7 +594,7 @@ class MainView extends WatchUi.View {
             if (_status != null) {
                 var lines = Rtl.wrap(dc, _status, Ui.fs, k * 300 / 454);
                 var y = cy - lines.size() * 19 + 19;
-                dc.setColor(_status.equals("טוען…") ? Graphics.COLOR_LT_GRAY : Ui.WARN, Graphics.COLOR_TRANSPARENT);
+                dc.setColor((_status.equals("טוען…") || _status.equals("מתחבר לשרת…")) ? Graphics.COLOR_LT_GRAY : Ui.WARN, Graphics.COLOR_TRANSPARENT);
                 for (var i = 0; i < lines.size(); i++) {
                     dc.drawText(cx, y + i * 38, Ui.fs, lines[i], c);
                 }
@@ -730,6 +743,7 @@ module HebMenu {
 class MenuTitle extends WatchUi.Drawable {
     private var _font;
     private var _text as String;
+    private var _line = null;
 
     function initialize(font, text as String) {
         Drawable.initialize({});
@@ -740,7 +754,10 @@ class MenuTitle extends WatchUi.Drawable {
     function draw(dc as Dc) as Void {
         dc.setColor(Ui.ACCENT, Graphics.COLOR_TRANSPARENT);
         var w = dc.getWidth();
-        dc.drawText(w / 2, dc.getHeight() * 2 / 3, _font, Rtl.fit(dc, _text, _font, w * 2 / 3),
+        if (_line == null) {
+            _line = Rtl.fit(dc, _text, _font, w * 2 / 3);
+        }
+        dc.drawText(w / 2, dc.getHeight() * 2 / 3, _font, _line as String,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
@@ -749,6 +766,7 @@ class HebItem extends WatchUi.CustomMenuItem {
     private var _text as String;
     private var _color;
     private var _font;
+    private var _line = null;       // ready to draw: a scroll draws it again on every step
 
     function initialize(id, text as String, color, font) {
         CustomMenuItem.initialize(id, {});
@@ -762,7 +780,10 @@ class HebItem extends WatchUi.CustomMenuItem {
         var h = dc.getHeight();
         // The menu marks the focused item itself.
         dc.setColor(_color != null ? _color as Number : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 5 / 6),
+        if (_line == null) {
+            _line = Rtl.fit(dc, _text, _font, w * 5 / 6);
+        }
+        dc.drawText(w / 2, h / 2, _font, _line as String,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
@@ -788,8 +809,8 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
             Home.setStyle(id);
             WatchUi.popView(WatchUi.SLIDE_DOWN);
         } else if (id == :timeline) {
-            var t = new TimelineView();
-            WatchUi.switchToView(t, new TimelineDelegate(t), WatchUi.SLIDE_LEFT);
+            var t = new TimelineView(true);
+            WatchUi.switchToView(t, new TimelineDelegate(t, _view, _depth + 1), WatchUi.SLIDE_LEFT);
         } else if (id == :prefs) {
             WatchUi.switchToView(HebMenu.prefs(0), new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_LEFT);
         } else if (id == :alert || id == :skip || id == :brief || id == :prayers) {

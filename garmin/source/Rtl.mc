@@ -153,6 +153,9 @@ module Rtl {
                 for (var k = 0; k < a.size(); k++) {
                     if (cur.length() > 0 && dc.getTextWidthInPixels(cur + a[k], font) > width) {
                         lines.add(cur);
+                        if (max > 0 && lines.size() >= max) {
+                            return lines;
+                        }
                         cur = "";
                     }
                     cur += a[k];

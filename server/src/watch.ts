@@ -176,7 +176,9 @@ export function kind(category: unknown): string {
 function isOver(e: Row, nowMin: number): boolean {
   const start = minutesOf(hhmm(e.time_start));
   const end = minutesOf(hhmm(e.time_end));
-  return (end >= 0 && end <= nowMin) || (end < 0 && start >= 0 && start + 60 <= nowMin);
+  if (start >= 0 && end >= 0 && end < start) return false; // ends at midnight or after it: on until the day ends
+  if (end < 0 || end === start) return start >= 0 && start + 60 <= nowMin;
+  return end <= nowMin;
 }
 
 /** The day's events as the site shows them: a personal schedule replaces the merged one. */

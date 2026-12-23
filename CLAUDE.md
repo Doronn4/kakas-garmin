@@ -242,8 +242,13 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 - `Timeline.mc`: the day on an hour scale, from the menu's "ציר זמן": dark cards with a stripe in the
   kind's colour, side by side when events overlap. Short events make the whole scale taller, so
   that their name fits (`build()`). A card's text is wrapped once, when it is first drawn, and
-  stays on the screen while the card's top scrolls off. It scrolls like `SectionView`.
+  stays on the screen while the card's top scrolls off. It scrolls like `SectionView`. A tap opens
+  an event in full; a swipe to the side changes the day (a new view, so the firmware slides it). The
+  same swipe also comes as `onSwipe` or BACK, which `justTurned()` drops. Yesterday's data is
+  shown with its date.
 - `Saved.mc` (the app only): putting the full summary together, taking the installer's token.
+  `keep()` takes a fetched summary and writes it to Storage only if it has news or what is there
+  is 20 minutes old: writing is slow enough to feel in a scroll.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   texts they share (`nextLine`, `counts`, `total`, `span`, `isOver`, `old`). `current()`
   picks the events to show first, for the glance, the home screen and the schedule alike: all that are
@@ -317,6 +322,10 @@ simulator's Settings > Connection Type > BLE, and a mock server that never answe
 
 ### Pitfalls found so far
 
+- **Events that end at midnight or later** ("22:00" to "00:00"): use `Store.end()` or `endOf()`,
+  never `minutes(e[1])`, or they count as over all day. The server's `isOver()` has the same rule.
+- **Timers:** some watches allow only three at once. `MainView`'s clock always runs, and redraws the
+  other screens when the minute changes, so they need none of their own but for a glide.
 - **Taps vs START:** a `BehaviorDelegate` sends a tap to `onSelect` before `onTap`. The delegates
   return `false` from `onSelect`, so taps reach `onTap` and START reaches `onKey(KEY_ENTER)`.
 - **`System.getDeviceSettings()`** builds a large object: not in anything drawn often. `Ui.rect`,

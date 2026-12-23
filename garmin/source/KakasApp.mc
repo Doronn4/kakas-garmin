@@ -48,10 +48,10 @@ class KakasApp extends Application.AppBase {
     // The background already saved what it fetched: read it again and redraw what is open.
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
     function onBackgroundData(data as PersistableType) as Void {
-        Store.drop();
         if (_view != null) {
-            (_view as MainView).changed();
+            (_view as MainView).reload();
         } else {
+            Store.drop();
             WatchUi.requestUpdate();    // the glance
         }
     }

@@ -153,7 +153,8 @@ module Store {
             var f = i < fresh.size() ? fresh[i] as Array : null;
             while (j < old.size() && (f == null || minutes((old[j] as Array)[0]) <= minutes(f[0]))) {
                 var o = old[j] as Array;
-                if (isOver(o, now) && find(fresh, o) < 0) {
+                // The server counts one that ends after midnight as over, and leaves it out.
+                if ((isOver(o, now) || end(o) == 1440) && find(fresh, o) < 0) {
                     out.add(o);
                 }
                 j++;
@@ -400,17 +401,23 @@ module Store {
         return start >= 0 && start <= now && !isOver(e, now);
     }
 
-    // When an event ends: an hour after its start if it does not say (as in isOver).
+    // The minute an event ends, or -1 if it does not say. One that ends at midnight or after it
+    // ("22:00" to "00:00") lasts to the end of the day.
+    function end(e as Array) as Number {
+        var start = minutes(e[0]);
+        var m = minutes(e[1]);
+        return m < 0 || m == start ? -1 : (m < start ? 1440 : m);
+    }
+
+    // The same, or an hour after its start if it does not say.
     function endOf(e as Array) as Number {
-        var end = minutes(e[1]);
-        return end >= 0 ? end : minutes(e[0]) + 60;
+        var m = end(e);
+        return m >= 0 ? m : minutes(e[0]) + 60;
     }
 
     // An event is over at its end, or an hour after its start if it has no end.
     function isOver(e as Array, now as Number) as Boolean {
-        var start = minutes(e[0]);
-        var end = minutes(e[1]);
-        return (end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now);
+        return (minutes(e[0]) >= 0 || minutes(e[1]) >= 0) && endOf(e) <= now;
     }
 
     // All that is open, in one number.

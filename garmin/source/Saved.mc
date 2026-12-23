@@ -24,6 +24,27 @@ module Saved {
     // Reading it from flash is slow and the screens ask for it on every draw, so it is kept in
     // memory until something new is saved: drop(). (The background is another process: what
     // it saves comes with onBackgroundData.)
+    var _written = -1;      // `upd` of the summary in Storage, in minutes
+
+    // A summary just fetched, for the app. Writing it takes the watch long enough to feel in a
+    // scroll, and most fetches bring nothing new: those are only kept in memory, unless what is
+    // written is getting old (the glance says so after an hour). Says whether it wrote.
+    function keep(d as Dictionary, lite as Boolean, news as Boolean) as Boolean {
+        var upd = Store.minutes(d.get("upd"));
+        var age = upd - _written;
+        var write = news || lite || _written < 0 || age < 0 || age >= 20;
+        if (write) {
+            Store.save(d, lite);
+            _written = upd;
+        }
+        if (!lite) {
+            // What load() would read back.
+            Store.drop();
+            Store._sum = d;
+        }
+        return write;
+    }
+
     function summary() as Dictionary? {
         if (Store._sum == null) {
             Store._sum = load();
@@ -35,6 +56,7 @@ module Saved {
         var s = Application.Storage.getValue("sum");
         var l = Application.Storage.getValue("lite");
         if (!(l instanceof Dictionary)) {
+            _written = s instanceof Dictionary ? Store.minutes(s.get("upd")) : -1;
             return s instanceof Dictionary ? s : null;
         }
         var a = Application.Storage.getValue("evs");

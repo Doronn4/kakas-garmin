@@ -194,7 +194,7 @@ class Home {
 
     // Minutes to the event's end, or to its start if it is not on yet; -1: it has no end.
     private function left(e as Array) as Number {
-        var end = Store.minutes(e[1]);
+        var end = Store.end(e);
         return _on ? (end < 0 ? -1 : end - _now) : Store.minutes(e[0]) - _now;
     }
 
@@ -298,7 +298,7 @@ class Home {
         if (n < 0) {
             return 1.0;
         }
-        var all = _on ? Store.minutes(e[1]) - Store.minutes(e[0]) : 60;
+        var all = _on ? Store.end(e) - Store.minutes(e[0]) : 60;
         return all <= 0 || n >= all ? 1.0 : n.toFloat() / all;
     }
 

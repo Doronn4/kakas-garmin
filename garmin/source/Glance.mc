@@ -115,7 +115,7 @@ class KakasGlance extends WatchUi.GlanceView {
 
     // "עוד 38 דק׳ לסיום" or "בעוד 12 דק׳ · 11:17", as much of it as fits.
     private function left(dc as Dc, e as Array, now as Number, width as Number) as String {
-        var end = Store.minutes(e[1]);
+        var end = Store.end(e);
         var start = Store.minutes(e[0]);
         if (start <= now && end < 0) {
             return Rtl.fit(dc, "עכשיו", _font, width);
@@ -136,7 +136,7 @@ class KakasGlance extends WatchUi.GlanceView {
         var h = dc.getHeight();
         var on = Store.isNow(e, now);
         var start = Store.minutes(e[0]);
-        var end = Store.minutes(e[1]);
+        var end = Store.end(e);
         var row = dc.getFontHeight(_font) * 34 / 41;
         var bar = note == null && on && end > start ? row / 2 : 0;
         var last = note != null ? row : bar;
@@ -189,7 +189,7 @@ class KakasGlance extends WatchUi.GlanceView {
             var e = i % 2 == 0 ? a : b;
             var y = h / 2 + (2 * (i % 2) - 1) * row / 2;
             var on = Store.isNow(e, now);
-            var end = Store.minutes(e[1]);
+            var end = Store.end(e);
             var s = on ? (end < 0 ? "" : Store.span(end - now)) : Store.span(Store.minutes(e[0]) - now);
             s = Rtl.fit(dc, s, _font, r);
             var tw = s.length() > 0 ? dc.getTextWidthInPixels(s, _font) + h / 12 : 0;

@@ -32,7 +32,7 @@ class KakasGlance extends WatchUi.GlanceView {
                 left = "בעוד " + Store.span(start - now);
                 color = 0x4FA3FF;
             } else {
-                left = Store.minutes(e[1]) < 0 ? "עכשיו" : "עוד " + Store.span(Store.minutes(e[1]) - now);
+                left = Store.end(e) < 0 ? "עכשיו" : "עוד " + Store.span(Store.end(e) - now);
             }
             if (top.size() > 1) {
                 more = "+ " + (ev[top[1]] as Array)[2];
