@@ -18,8 +18,10 @@ Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 
 - Never commit a developer key (`*.der`), `garmin/bin/`, or `*.prg`. The key lives outside the repo,
   e.g. `%USERPROFILE%\.garmin\developer_key.der`.
-- Deploying `server/` changes the live service for every user: only deploy when the owner asks.
-  Run `npm run check` first.
+- Deploying `server/` changes the live service for every user, and so does a store release. Both go
+  through the Release workflow (see Releases below), which waits for the owner's approval. Never
+  approve it, start it in `release` mode or run `wrangler deploy` by hand unless the owner asks.
+- `main` takes only pull requests, approved by the owner.
 - A watch pairing code (from kakas.org) is as good as a login. Never ask anyone to paste one into a
   chat. Don't complete pairing in the simulator unless asked.
 - Regenerate fonts only with `garmin/tools/make_font.py` (see Fonts below).
@@ -117,6 +119,22 @@ shown as "(קישור)".
 PostgREST checks column names before RLS. If a `select` names a column that a table doesn't have,
 the whole summary fails (it returned 502 once: `team` exists only on `team_schedule`).
 
+## Releases
+
+`.github/workflows/`: `checks.yml` runs on every pull request, without secrets. `release.yml` runs on
+every push to `main` and releases what is not live yet, after one approval in the `release`
+environment, which holds the secrets. The design is in
+`docs/superpowers/specs/2026-12-23-release-pipeline-design.md`.
+
+- A new watch version is a higher `version` in `manifest.xml` plus `store/whats-new/<version>.md`.
+  A change to the watch app without a new version is not released.
+- Tags are the record of what is live: `server-live` (moved by each deploy) and `v<version>`.
+  A version released by hand needs its tag added, or the workflow tries to release it again.
+- `garmin/tools/publish-store.mjs` uploads to the store with the dashboard's own unofficial calls.
+  It changes only the version and What's New. Its tests run against a made-up store:
+  `node --test garmin/tools/publish-store.test.mjs`.
+- The repository and its Actions logs are public: never print an answer from Garmin in full.
+
 ## Watch app
 
 ### Tools (Windows)
@@ -183,8 +201,8 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   `manifest-public.xml` and `monkey-public.jungle` from the normal ones (git ignores them), so the
   watch list and version stay in `manifest.xml`.
 - `store/`: the listing's texts and form values (`listing.md`) and its images, with made-up data.
-  Never put a real schedule in a store image. Submitting to the store is public: only when the
-  owner asks.
+  Never put a real schedule in a store image. The Release workflow submits new versions of the
+  public app; the beta and the listing's other fields are by hand, only when the owner asks.
 
 ### Two builds: server (default) and direct
 
