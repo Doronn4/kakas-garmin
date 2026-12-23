@@ -239,7 +239,10 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   plain 15-minute `Duration` as before. It reads the day's events from `evs`, not
   the full summary, and its text has no Hebrew, since the wake prompt is built-in UI. The settings
   (`sAlert`, `sSkip`, `sBrief` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
-- `Timeline.mc`: the day as coloured blocks on an hour scale, from the menu's "ציר זמן".
+- `Timeline.mc`: the day on an hour scale, from the menu's "ציר זמן": dark cards with a stripe in the
+  kind's colour, side by side when events overlap. Short events make the whole scale taller, so
+  that their name fits (`build()`). A card's text is wrapped once, when it is first drawn, and
+  stays on the screen while the card's top scrolls off. It scrolls like `SectionView`.
 - `Saved.mc` (the app only): putting the full summary together, taking the installer's token.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   texts they share (`nextLine`, `counts`, `total`, `span`, `isOver`, `old`). `current()`
