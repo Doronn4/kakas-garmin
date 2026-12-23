@@ -50,8 +50,11 @@ every request refresh first. Pages also need a real browser check: the scripted 
   holds the user's single kakas.org session, which Claude and all their watches share. Supabase
   refresh tokens are single use, so only this object refreshes, one refresh at a time. Also the
   `__Host-kk` cookie that remembers a signed-in browser (KV `web:<sha256>`).
-- `src/pages.ts`: the Hebrew pages, including the `kk` bookmarklet and the `/help` page
-  (iPhone Safari, Android Chrome, desktop). `/privacy` is the privacy policy that the store listing
+- `src/pages.ts`: the Hebrew pages, including the `kk` bookmarklet. `tutorial()` is the one place that
+  explains it: three steps for one device (iPhone Safari, Android Chrome, desktop), picked by the
+  User-Agent on the sign-in page and by `?d=` on `/help`. `/pc` is the whole way to connect a watch from
+  a computer. On Android, a link to kakas.org can open its home-screen app, where bookmarks don't
+  run, so the steps say to type the address in Chrome. `/privacy` is the privacy policy that the store listing
   links to: update it whenever what the server or the watch stores changes. Its contact address is
   `CONTACT_EMAIL` in `wrangler.jsonc`.
 - `src/tools.ts`: the MCP tools. Their queries copy the site's own (`x-acting-company` header and the

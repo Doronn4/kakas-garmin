@@ -23,7 +23,7 @@ import {
   signedIn,
   type Account,
 } from './account';
-import { accountPage, consentPage, errorPage, helpPage, homePage, linkPage, page, privacyPage, signInPage, watchDone, watchPage } from './pages';
+import { accountPage, consentPage, deviceOf, errorPage, helpPage, homePage, linkPage, page, pcPage, privacyPage, signInPage, watchDone, watchPage } from './pages';
 import { Rest, SupabaseAuthError, exchangeCode, googleAuthorizeUrl, refreshSession, s256, type SupabaseConfig, type SupabaseSession } from './supabase';
 import { buildServer } from './tools';
 import { pairLink, pairPoll, pairStart, summary as watchSummary, unpair } from './watch';
@@ -94,10 +94,12 @@ const authHandler: ExportedHandler<Env> = {
     const oauth = env.OAUTH_PROVIDER;
     const google = env.GOOGLE_SIGN_IN === 'on';
     const here = url.pathname + url.search;
+    const device = deviceOf(req.headers.get('User-Agent'));
+    const signInBody = (purpose: string, error?: string) => signInPage(purpose, { device, origin: url.origin, error, google });
     const switchTo = (path: string) => `/signin?next=${encodeURIComponent(path)}`;
     /** The sign-in page, coming back to `back` afterwards. */
     const signIn = (purpose: string, back: string, error?: string, status = 200) =>
-      page('התחברות לקקסיה', signInPage(purpose, { error, google }), status, new Headers({ 'Set-Cookie': keepNext(back) }));
+      page('התחברות לקקסיה', signInBody(purpose, error), status, new Headers({ 'Set-Cookie': keepNext(back) }));
 
     try {
       // Browser forms only: the watch's /watch/* calls come through the phone, not a page.
@@ -142,13 +144,13 @@ const authHandler: ExportedHandler<Env> = {
       }
 
       if (url.pathname === '/link' && req.method === 'GET') {
-        return page('התחברות לקקסיה', linkPage(signInPage('', { google })));
+        return page('התחברות לקקסיה', linkPage(signInBody('')));
       }
 
       if (url.pathname === '/link' && req.method === 'POST') {
         const form = await req.formData();
         const code = parseConnectionCode(String(form.get('t') ?? ''));
-        const again = (msg: string) => page('התחברות לקקסיה', signInPage('', { error: msg, google }), 400);
+        const again = (msg: string) => page('התחברות לקקסיה', signInBody('', msg), 400);
         if (!code) return again('ההתחברות לא הגיעה. מפעילים את הסימנייה שוב בתוך kakas.org.');
         let session: SupabaseSession;
         try {
@@ -175,12 +177,24 @@ const authHandler: ExportedHandler<Env> = {
         const state = url.searchParams.get('state') ?? '';
         const code = url.searchParams.get('code');
         const verifier = state && readCookie(req, GOOGLE_STATE) === state ? await env.OAUTH_KV.get(`gsi:${state}`) : null;
-        if (!code || !verifier) return page('התחברות לקקסיה', signInPage('', { error: 'ההתחברות עם Google לא הושלמה. אפשר לנסות שוב, או להשתמש בסימנייה.', google }), 400);
+        if (!code || !verifier) return page('התחברות לקקסיה', signInBody('', 'ההתחברות עם Google לא הושלמה. אפשר לנסות שוב, או להשתמש בסימנייה.'), 400);
         await env.OAUTH_KV.delete(`gsi:${state}`);
         return signInDone(req, env, await exchangeCode(cfg(env), code, verifier));
       }
 
-      if (url.pathname === '/help') return page('הסימנייה kk', helpPage(url.origin));
+      if (url.pathname === '/help') {
+        const d = url.searchParams.get('d');
+        const picked = d === 'iphone' || d === 'android' || d === 'pc';
+        return page('איך מתחברים', helpPage(url.origin, picked ? d : device, picked));
+      }
+      if (url.pathname === '/pc') {
+        const who = await signedIn(req, env);
+        // The bookmark then lands on the page that asks for the watch's code, unless the person
+        // came here in the middle of something else (connecting Claude, or a watch's link).
+        const headers = new Headers();
+        if (!who && nextPath(req) === '/') headers.set('Set-Cookie', keepNext('/w'));
+        return page('חיבור השעון מהמחשב', pcPage(url.origin, who), 200, headers);
+      }
       if (url.pathname === '/privacy') return page('פרטיות', privacyPage(env.CONTACT_EMAIL));
 
       // ---------- the watch ----------
