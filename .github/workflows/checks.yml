@@ -1,0 +1,84 @@
+# What every pull request must pass. No secrets here: a pull request can come from anyone.
+name: Checks
+
+on:
+  pull_request:
+  workflow_call: # release.yml runs these again before a release
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npm run check
+      - name: Start the server with a made-up Supabase
+        run: |
+          node test/mock-supabase.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
+          (cd test && npx wrangler dev -c wrangler.test.jsonc --port 8787 > "$RUNNER_TEMP/server.log" 2>&1) &
+          curl --silent --show-error --fail --output /dev/null --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/privacy
+      - name: Claude, end to end
+        run: node test/e2e.mjs
+      - name: Watch, end to end
+        run: node test/watch-e2e.mjs
+      - name: 60 users at once
+        run: node test/many-users.mjs
+      - name: The check that runs after a deploy
+        run: node test/live.mjs http://127.0.0.1:8787
+      - name: Server logs
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/server.log" "$RUNNER_TEMP/mock.log"
+
+  watch:
+    name: Watch release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Store script tests
+        run: node --test garmin/tools/publish-store.test.mjs
+      # A version with a v<version> tag is already out. A new one needs its What's New text.
+      - name: What's New
+        run: |
+          version=$(sed -nE 's/.*<iq:application .* version="([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' garmin/manifest.xml)
+          [ -n "$version" ] || { echo "::error::manifest.xml has no version like 1.2.0"; exit 1; }
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [ -n "$tag" ]; then
+            echo "$version is already released."
+          else
+            node garmin/tools/publish-store.mjs notes
+          fi
+
+  # release.yml only runs on main, so its mistakes should show before that.
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color

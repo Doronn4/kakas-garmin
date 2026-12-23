@@ -1,5 +1,8 @@
 # Connect IQ store listing (public app)
 
+New versions are uploaded by the Release workflow (see [README.md](../../README.md)), with the
+text in [whats-new/](whats-new/README.md). The rest of the listing is by hand, as below.
+
 What to enter at <https://apps.garmin.com/developer/upload>. The package comes from
 `tools/build-store.ps1 -Public`. Do **not** tick "Beta App". The images show made-up data only:
 never upload a screenshot of a real schedule.
@@ -25,7 +28,7 @@ never upload a screenshot of a real schedule.
 | Device icon (optional) | `icon-128.png` |
 | Screen images | `screen-1-home.png` … `screen-6-settings.png` |
 | Email address | `CONTACT_EMAIL` in `server/wrangler.jsonc`. It is shown publicly |
-| Source code URL | Empty (the repository is private) |
+| Source code URL | Empty |
 | App migration (new watches added by Garmin) | No: each watch needs its layout checked first |
 | Earns money | No |
 
