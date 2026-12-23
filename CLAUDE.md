@@ -51,7 +51,7 @@ every request refresh first. Pages also need a real browser check: the scripted 
   refresh tokens are single use, so only this object refreshes, one refresh at a time. Also the
   `__Host-kk` cookie that remembers a signed-in browser (KV `web:<sha256>`).
 - `src/pages.ts`: the Hebrew pages, including the `kk` bookmarklet. `tutorial()` is the one place that
-  explains it: three steps for one device (iPhone Safari, Android Chrome, desktop), picked by the
+  explains signing in: three steps for one device (iPhone Safari, Android Chrome, desktop), picked by the
   User-Agent on the sign-in page and by `?d=` on `/help`. `/pc` is the whole way to connect a watch from
   a computer. On Android, a link to kakas.org can open its home-screen app, where bookmarks don't
   run, so the steps say to type the address in Chrome. `/privacy` is the privacy policy that the store listing
@@ -73,6 +73,12 @@ holder), and goes to `/link#t=<refresh token>`. The fragment never reaches the n
 of the URL; `/link`'s script posts it. The server refreshes it into its own session, stores it in
 the user's `Account`, sets the browser cookie, and redirects to the `__Host-kk-next` path: the
 Claude `/authorize` request or the watch's `/w?pair=…`. A remembered browser skips all of this.
+
+Android has its own way in, without the bookmark (`/paste` in `index.ts`): Google sign-in in another
+tab, with PKCE, returning to a static image on kakas.org (its Supabase allows any path there), where
+no script uses the code or clears the address. The person copies that address and pastes it here. The
+verifier stays in the `__Host-kk-v` cookie, so a code signs in only the browser that started it: never
+put the verifier, or anything else that would let a code work elsewhere, in a page or a URL.
 
 - POST forms check `Origin`. Pages use `Referrer-Policy: same-origin`: with `no-referrer`,
   browsers post forms with `Origin: null`.

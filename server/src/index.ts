@@ -6,6 +6,8 @@
 // their session over once per browser with a bookmark (`kk`) run on kakas.org (/help). The
 // server keeps one session per person (account.ts) for Claude and all their watches, and
 // remembers the browser, so connecting Claude or another watch from it is one tap.
+// On Android the bookmark is hard to run, so there a person signs in with Google in another tab,
+// which ends on a kakas.org address with a one-time code, and pastes that address here (/paste).
 // With GOOGLE_SIGN_IN = "on", a Google button signs in directly instead; that needs this
 // Worker's address on the site's Supabase Redirect URLs list.
 import OAuthProvider, { AuthorizationError, CimdFetchError, OAuthError, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
@@ -52,6 +54,23 @@ const SCOPES = ['kakas:read'];
 const cfg = (env: Env): SupabaseConfig => ({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY });
 const GOOGLE_STATE = '__Host-kk-g';
 
+// Signing in by pasting an address (/paste): the site's sign-in may only return to kakas.org, so
+// it returns to a plain image there, where no script uses the code or clears the address.
+// The code is of use only with the verifier, which stays in this browser's cookie (PKCE): an
+// address copied from another browser, or by someone else, signs nobody in.
+const PASTE_RETURN = 'https://kakas.org/kks-logo.png';
+const PASTE_COOKIE = '__Host-kk-v';
+const pasteCookie = (v: string, maxAge: number) => `${PASTE_COOKIE}=${v}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+
+/** The one-time code in a pasted kakas.org address, or null. */
+export function pastedCode(raw: string): string | null {
+  const text = raw.match(/https?:\/\/\S+/)?.[0] ?? `https://${raw.trim()}`; // Chrome may hide the https://
+  if (!URL.canParse(text)) return null;
+  const u = new URL(text);
+  const code = u.searchParams.get('code') ?? '';
+  return /(^|\.)kakas\.org$/.test(u.hostname) && /^[A-Za-z0-9_-]{8,200}$/.test(code) ? code : null;
+}
+
 /** The refresh token, whether pasted alone or as the whole stored session JSON. */
 export function parseConnectionCode(raw: string): string | null {
   const text = raw.trim().replace(/^["']|["']$/g, '');
@@ -95,7 +114,7 @@ const authHandler: ExportedHandler<Env> = {
     const google = env.GOOGLE_SIGN_IN === 'on';
     const here = url.pathname + url.search;
     const device = deviceOf(req.headers.get('User-Agent'));
-    const signInBody = (purpose: string, error?: string) => signInPage(purpose, { device, origin: url.origin, error, google });
+    const signInBody = (purpose: string, error?: string, d = device) => signInPage(purpose, { device: d, origin: url.origin, error, google });
     const switchTo = (path: string) => `/signin?next=${encodeURIComponent(path)}`;
     /** The sign-in page, coming back to `back` afterwards. */
     const signIn = (purpose: string, back: string, error?: string, status = 200) =>
@@ -163,6 +182,31 @@ const authHandler: ExportedHandler<Env> = {
           throw e;
         }
         return signInDone(req, env, session);
+      }
+
+      if (url.pathname === '/paste/go' && req.method === 'GET') {
+        const verifier = randomToken();
+        const headers = new Headers({ 'Set-Cookie': pasteCookie(verifier, 600) });
+        return redirect(googleAuthorizeUrl(cfg(env), PASTE_RETURN, await s256(verifier)), headers, 302);
+      }
+
+      if (url.pathname === '/paste') {
+        if (req.method !== 'POST') return redirect('/help?d=android');
+        const again = (msg: string) => page('התחברות לקקסיה', signInBody('', msg, 'android'), 400);
+        const verifier = readCookie(req, PASTE_COOKIE);
+        const code = pastedCode(String((await req.formData()).get('u') ?? ''));
+        if (!code) return again('זו לא הכתובת הנכונה. מעתיקים את כל הכתובת מהלשונית שבה מופיע הסמל של הקקסיה.');
+        if (!verifier) return again('עברו יותר מ-10 דקות, או שההתחברות התחילה בדפדפן אחר. מתחילים שוב משלב 1.');
+        let session: SupabaseSession;
+        try {
+          session = await exchangeCode(cfg(env), code, verifier);
+        } catch (e) {
+          if (e instanceof SupabaseAuthError && e.status < 500) return again('הכתובת כבר לא תקפה. מתחילים שוב משלב 1, ומדביקים תוך 5 דקות.');
+          throw e;
+        }
+        const done = await signInDone(req, env, session);
+        done.headers.append('Set-Cookie', pasteCookie('', 0));
+        return done;
       }
 
       if (url.pathname === '/signin/google' && google) {
