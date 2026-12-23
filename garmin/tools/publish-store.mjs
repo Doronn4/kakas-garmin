@@ -43,6 +43,20 @@ function newer(a, b) {
   return false;
 }
 
+// Names and kinds of an answer's fields, never what is in them.
+const kind = (v) => (v === null ? 'null' : Array.isArray(v) ? `list of ${v.length}` : v === '' ? 'empty' : typeof v);
+const shape = (o) => Object.entries(o ?? {}).map(([k, v]) => `${k}: ${kind(v)}`).join(', ') || 'none';
+
+/**
+ * The newest version the listing knows. externalAppVersion can be empty, or still the old one when an
+ * upload's details were not saved; the package's own details have the uploaded version.
+ */
+function storeVersion(listing) {
+  const found = [listing.externalAppVersion, listing.appIqFileInfoResult?.newAppVersion].filter((v) => /^\d+(\.\d+)*$/.test(v ?? ''));
+  if (!found.length) throw new StoreError(`The store did not say which version it has. Its fields: ${shape(listing)}. In appIqFileInfoResult: ${shape(listing.appIqFileInfoResult)}.`);
+  return found.reduce((a, b) => (newer(b, a) ? b : a));
+}
+
 /** The two texts of a store/whats-new/<version>.md file. */
 export function parseNotes(text) {
   const section = (title) => {
@@ -171,14 +185,13 @@ export class Store {
 function plan(listing, version, notes) {
   if (!Array.isArray(listing?.localizedAppModel)) throw new StoreError('The store\'s answer about the listing is not what it used to be.');
   if (listing.betaApp) throw new StoreError('This is the beta app\'s listing, not the public one\'s.');
-  const live = listing.externalAppVersion;
-  if (!/^\d+(\.\d+)*$/.test(live ?? '')) throw new StoreError('The store did not say which version it has.');
+  const live = storeVersion(listing);
   if (newer(live, version)) throw new StoreError(`The store already has ${live}, which is newer than ${version}.`);
   // The app is for Israel only. An empty list would be sent as no limit at all.
   if (!listing.selectedCountries?.length) throw new StoreError('The listing has no countries set. Set its regional limits on the dashboard first.');
   const there = live === version;
   if (!notes) {
-    if (there) return { there, changed: false };
+    if (there) return { live, there, changed: false };
     throw new StoreError(`Version ${version} has no What's New file.`);
   }
 
@@ -192,15 +205,16 @@ function plan(listing, version, notes) {
     if ((model.appWhatsNew ?? '').replace(/\r/g, '').trim() !== text) changed = true;
     return { ...model, appWhatsNew: text, ...(model.heroImageUrl && { deleteHeroImage: false }) };
   });
-  return { there, changed, details };
+  details.externalAppVersion = version;
+  return { live, there, changed, details };
 }
 
 /** Says what publish() would do. Writes nothing. */
 export async function check(store, { version, notes }) {
   const listing = await store.listing();
-  const { there, changed } = plan(listing, version, notes);
+  const { live, there, changed } = plan(listing, version, notes);
   const languages = listing.localizedAppModel.map((m) => m.appLocale).join(', ');
-  return `The store has ${listing.externalAppVersion} (${languages}). ` + (!there ? `Publishing would upload ${version}.` : changed ? 'Publishing would only save What\'s New.' : 'Nothing to publish.');
+  return `The store has ${live} (${languages}). ` + (!there ? `Publishing would upload ${version}.` : changed ? 'Publishing would only save What\'s New.' : 'Nothing to publish.');
 }
 
 /** Uploads the version and saves its What's New. Safe to repeat: it does only what is still missing. */
@@ -214,7 +228,7 @@ export async function publish(store, { iq, version, notes }) {
   const tempFileId = await store.upload(iq, version);
   // Read the listing again: the new version may have changed it.
   const { details } = plan(await store.listing(), version, notes);
-  await store.save({ ...details, tempFileId, externalAppVersion: version });
+  await store.save({ ...details, tempFileId });
   return 'uploaded';
 }
 

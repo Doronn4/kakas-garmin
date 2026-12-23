@@ -110,6 +110,31 @@ test('after an upload whose details were not saved, only the details are sent', 
   assert.deepEqual(state.writes.map((w) => w.split(' ')[0]), ['PUT']);
 });
 
+// The real store had 1.1.0 out, but no usable externalAppVersion (seen 2026-12-23).
+test('finds the version in the package\'s details when the listing has none', async () => {
+  for (const missing of [undefined, null, '']) {
+    state.listing.externalAppVersion = missing;
+    state.listing.appIqFileInfoResult = { newAppVersion: '1.1.0' };
+    assert.match(await check(await signedIn(), { version: '1.1.0', notes: null }), /has 1\.1\.0 .*Nothing to publish/);
+    assert.match(await check(await signedIn(), { version: '1.2.0', notes: NOTES }), /would upload 1\.2\.0/);
+  }
+});
+
+test('a version whose details were not saved is not uploaded twice', async () => {
+  state.listing.appIqFileInfoResult = { newAppVersion: '1.2.0' }; // externalAppVersion is still 1.1.0
+  assert.equal(await publish(await signedIn(), { iq, version: '1.2.0', notes: NOTES }), 'details saved');
+  assert.deepEqual(state.writes.map((w) => w.split(' ')[0]), ['PUT']);
+  assert.equal(state.saved.externalAppVersion, '1.2.0');
+});
+
+test('with no version anywhere, names the fields but not what is in them', async () => {
+  state.listing.externalAppVersion = null;
+  state.listing.appIqFileInfoResult = { someVersion: 'PRIVATE' };
+  await assert.rejects(check(await signedIn(), { version: '1.2.0', notes: NOTES }), (e) =>
+    e instanceof StoreError && /externalAppVersion: null/.test(e.message) && /someVersion: string/.test(e.message)
+    && !/PRIVATE|dev@example/.test(e.message));
+});
+
 for (const [name, change, message] of [
   ['an older version', (l) => { l.externalAppVersion = '1.10.0'; }, /1\.10\.0/],
   ['a listing with no regional limits', (l) => { l.selectedCountries = []; }, /countr/],
