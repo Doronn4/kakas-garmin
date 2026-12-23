@@ -1,6 +1,6 @@
 # Connect IQ store listing (public app)
 
-New versions are uploaded by the Release workflow (see [README.md](../../README.md)), with the
+New versions are uploaded by the Release workflow (see [releasing.md](../../docs/releasing.md)), with the
 text in [whats-new/](whats-new/README.md). The rest of the listing is by hand, as below.
 
 What to enter at <https://apps.garmin.com/developer/upload>. The package comes from

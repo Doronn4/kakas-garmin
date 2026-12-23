@@ -1,6 +1,6 @@
 # Releases what is on main and not live yet: the server, the public watch app, or both. It waits for
 # the owner's approval first (the "release" environment, which also holds the secrets).
-# See "גרסה חדשה" in README.md.
+# See docs/releasing.md.
 name: Release
 
 on:
