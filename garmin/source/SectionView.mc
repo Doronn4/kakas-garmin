@@ -21,7 +21,7 @@ class SectionView extends WatchUi.View {
     // Rows: [text in display order, font, colour, justification, height, inset from the
     // text's right edge, chip text or null, chip fill, chip text colour].
     private var _rows = null;
-    private var _cards = [];     // [first row, end row, fill]
+    private var _cards = [];     // [first row, end row, fill, a stripe colour or null]
     private var _hits = [];      // [first row, end row, message index] for taps
     private var _open = {};      // messages opened in full, by index
     private var _ver = -1;
@@ -216,6 +216,11 @@ class SectionView extends WatchUi.View {
             if (b > _top && a < _bottom) {
                 dc.setColor(c[2] as Number, Graphics.COLOR_TRANSPARENT);
                 dc.fillRoundedRectangle(x0, a, _column, b - a, px(18));
+                if (c.size() > 3 && c[3] != null) {
+                    // An event's kind, as a stripe at the card's right edge.
+                    dc.setColor(c[3] as Number, Graphics.COLOR_TRANSPARENT);
+                    dc.fillRoundedRectangle(x0 + _column - _pad * 6 / 10, a + px(14), _pad * 4 / 10, b - a - 2 * px(14), 3);
+                }
             }
         }
         for (var i = 0; i < _rows.size(); i++) {
@@ -281,7 +286,7 @@ class SectionView extends WatchUi.View {
         _hits = [];
         _fh = dc.getFontHeight(Ui.fs);
         _lh = dc.getFontHeight(Ui.fl);
-        var sum = Store.summary();
+        var sum = Saved.summary();
         var titles = ["אירוע", "לטיפול", "הודעות"];
         add(dc, titles[_sec] as String, Ui.fl, Ui.ACCENT, Graphics.TEXT_JUSTIFY_CENTER, 0);
         space(8);
@@ -325,7 +330,7 @@ class SectionView extends WatchUi.View {
             add(dc, place, Ui.fs, Graphics.COLOR_LT_GRAY, right, 0);
         }
         space(10);
-        _cards.add([first, _rows.size(), on ? Palette.CARD_NOW : Palette.CARD]);
+        _cards.add([first, _rows.size(), on ? Palette.CARD_NOW : Palette.CARD, e.size() > 4 ? Ui.kindColor(e) : null]);
     }
 
     private function open(dc as Dc, sum as Dictionary) as Void {

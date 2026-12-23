@@ -19,8 +19,10 @@ Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 
 - Never commit a developer key (`*.der`), `garmin/bin/`, or `*.prg`. The key lives outside the repo,
   e.g. `%USERPROFILE%\.garmin\developer_key.der`.
-- Deploying `server/` changes the live service for every user: only deploy when the owner asks.
-  Run `npm run check` first.
+- Deploying `server/` changes the live service for every user, and so does a store release. Both go
+  through the Release workflow (see Releases below), which waits for the owner's approval. Never
+  approve it, start it in `release` mode or run `wrangler deploy` by hand unless the owner asks.
+- `main` takes only pull requests, approved by the owner.
 - A watch pairing code (from kakas.org) is as good as a login. Never ask anyone to paste one into a
   chat. Don't complete pairing in the simulator unless asked.
 - Regenerate fonts only with `garmin/tools/make_font.py` (see Fonts below).
@@ -51,8 +53,13 @@ every request refresh first. Pages also need a real browser check: the scripted 
   holds the user's single kakas.org session, which Claude and all their watches share. Supabase
   refresh tokens are single use, so only this object refreshes, one refresh at a time. Also the
   `__Host-kk` cookie that remembers a signed-in browser (KV `web:<sha256>`).
-- `src/pages.ts`: the Hebrew pages, including the `kk` bookmarklet and the `/help` page
-  (iPhone Safari, Android Chrome, desktop).
+- `src/pages.ts`: the Hebrew pages, including the `kk` bookmarklet. `tutorial()` is the one place that
+  explains signing in: three steps for one device (iPhone Safari, Android Chrome, desktop), picked by the
+  User-Agent on the sign-in page and by `?d=` on `/help`. `/pc` is the whole way to connect a watch from
+  a computer. On Android, a link to kakas.org can open its home-screen app, where bookmarks don't
+  run, so the steps say to type the address in Chrome. `/privacy` is the privacy policy that the store listing
+  links to: update it whenever what the server or the watch stores changes. Its contact address is
+  `CONTACT_EMAIL` in `wrangler.jsonc`.
 - `src/tools.ts`: the MCP tools. Their queries copy the site's own (`x-acting-company` header and the
   company/course filters).
 - `src/watch.ts`: pairing (`/watch/pair/start`, `/watch/pair/poll`, `/w`), `/watch/unpair`, and
@@ -70,6 +77,12 @@ of the URL; `/link`'s script posts it. The server refreshes it into its own sess
 the user's `Account`, sets the browser cookie, and redirects to the `__Host-kk-next` path: the
 Claude `/authorize` request or the watch's `/w?pair=…`. A remembered browser skips all of this.
 
+Android has its own way in, without the bookmark (`/paste` in `index.ts`): Google sign-in in another
+tab, with PKCE, returning to a static image on kakas.org (its Supabase allows any path there), where
+no script uses the code or clears the address. The person copies that address and pastes it here. The
+verifier stays in the `__Host-kk-v` cookie, so a code signs in only the browser that started it: never
+put the verifier, or anything else that would let a code work elsewhere, in a page or a URL.
+
 - POST forms check `Origin`. Pages use `Referrer-Policy: same-origin`: with `no-referrer`,
   browsers post forms with `Origin: null`.
 - Grants and watches from before accounts carried their own session; they move it to the
@@ -80,15 +93,20 @@ Claude `/authorize` request or the watch's `/w?pair=…`. A remembered browser s
 Summary keys the watch reads (keep them short, since watch memory is small):
 - `day`: `YYYY-MM-DD`.
 - `upd`: `HH:MM`, Israel time.
-- `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, category]`.
-  `ev2` and the location are in the full summary only.
+- `ev` / `ev2`: today's and tomorrow's events, `[start, end, title, location, kind]`. `ev2` and the
+  location are in the full summary only. With `next=1`, the lite `ev` is the next 12 events, without
+  the ones already over: the watch keeps those in `evs` (`Store.keepPast`). Watches up to 1.0.1 don't
+  send it, and get the day's first 12.
+- The kind is one letter from the site's category (`kind()` in `watch.ts`, and in `Direct.mc`):
+  `a` academy, `t` team, `c` company, `b` breaks, `m` meals and prayers, `l` ל"ע, `r` routine,
+  `''` general. The watch colours events by it, and "skip breaks" skips `b` and `m`.
 - `inq`: the unread inquiries count.
 - `lt` / `ltl`: logistics tasks, a count and a list.
 - `pl` / `pll`: polls, a count and a list.
 - `fm` / `fml`: forms, a count and a list.
 - `msg`: messages, `[title, body]`.
-- `dt` / `dtl` / `dti`: task deadlines (`task_deadline`) not marked done, from a week ago on: a
-  count, a list `[DD.MM, title]`, and the tasks' ids in the same order.
+- `dt` / `dtl`: task deadlines (`task_deadline`) not marked done, from a week ago on: a count and
+  a list `[DD.MM, title]`.
 - `mb` / `mbl`: feedback forms (`mashov`) I have not finished, a count and a list (full summary
   only). "Finished" is the site's own `my_mashov_progress` function. Never fetch `mashov.items`:
   it is large and nested, and the watch could not parse it (error -400).
@@ -101,6 +119,22 @@ shown as "(קישור)".
 
 PostgREST checks column names before RLS. If a `select` names a column that a table doesn't have,
 the whole summary fails (it returned 502 once: `team` exists only on `team_schedule`).
+
+## Releases
+
+`.github/workflows/`: `checks.yml` runs on every pull request, without secrets. `release.yml` runs on
+every push to `main` and releases what is not live yet, after one approval in the `release`
+environment, which holds the secrets. The design is in
+`docs/superpowers/specs/2026-12-23-release-pipeline-design.md`.
+
+- A new watch version is a higher `version` in `manifest.xml` plus `store/whats-new/<version>.md`.
+  A change to the watch app without a new version is not released.
+- Tags are the record of what is live: `server-live` (moved by each deploy) and `v<version>`.
+  A version released by hand needs its tag added, or the workflow tries to release it again.
+- `garmin/tools/publish-store.mjs` uploads to the store with the dashboard's own unofficial calls.
+  It changes only the version and What's New. Its tests run against a made-up store:
+  `node --test garmin/tools/publish-store.test.mjs`.
+- The repository and its Actions logs are public: never print an answer from Garmin in full.
 
 ## Watch app
 
@@ -150,13 +184,26 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   pairing (`/watch/pair/start`, opens the `/w?pair=` link in the PC's browser, polls
   `/watch/pair/poll`), then writes the token into the app's settings file,
   `GARMIN\Apps\SETTINGS\KAKAS.SET` (named after `kakas.prg`), as the hidden property `PairToken`.
-  `Store.token()` falls back to it, and `Store.takeInstalled()` moves it to Storage and clears it
+  `Store.token()` falls back to it, and `Saved.takeInstalled()` moves it to Storage and clears it
   when the app opens (the background may not write settings). `Settings-Bytes` in `install.ps1`
   writes the `.SET` format; it matches the simulator's own file byte for byte. `-NoSignIn` skips
   it, `-SignInOnly` (`signin.cmd`) writes only the settings file, `-NoBrowser` prints the link.
   Unverified on a real watch: that it reads a `.SET` copied over USB. The simulator does
   (`%TEMP%\com.garmin.connectiq\GARMIN\APPS\SETTINGS`); it needs "Use Device HTTPS Requirements"
   off to reach a local `http` server.
+
+### Store apps: beta and public
+
+- Garmin tells a beta and a public app apart by the app ID, and a beta can't become public. The
+  ID in `manifest.xml` is the beta's (and the cable installer's). The public app's ID is in
+  `tools/build-store.ps1`: never change it. A watch treats the two as separate apps, each paired
+  on its own.
+- `tools/build-store.ps1` builds the beta's `.iq`; with `-Public`, the public app's. It writes
+  `manifest-public.xml` and `monkey-public.jungle` from the normal ones (git ignores them), so the
+  watch list and version stay in `manifest.xml`.
+- `store/`: the listing's texts and form values (`listing.md`) and its images, with made-up data.
+  Never put a real schedule in a store image. The Release workflow submits new versions of the
+  public app; the beta and the listing's other fields are by hand, only when the owner asks.
 
 ### Two builds: server (default) and direct
 
@@ -183,26 +230,36 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 
 ### Code map (`garmin/source`)
 
-- `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary
-  every 15 minutes.
+- `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary,
+  then runs `Alerts`.
+- `Alerts.mc` (background scope: the glance has no memory for the day's events): alerts before
+  events and the morning brief, as `Background.requestApplicationWake` (the watch buzzes and offers to open the app). It also sets the
+  next background run: just before the next alert, else in 15 minutes, never sooner than 5 minutes
+  after the last run (the system throws otherwise). With alerts and the brief both off, it is the
+  plain 15-minute `Duration` as before. It reads the day's events from `evs`, not
+  the full summary, and its text has no Hebrew, since the wake prompt is built-in UI. The settings
+  (`sAlert`, `sSkip`, `sBrief` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
+- `Timeline.mc`: the day as coloured blocks on an hour scale, from the menu's "ציר זמן".
+- `Saved.mc` (the app only): putting the full summary together, taking the installer's token.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
   texts they share (`nextLine`, `counts`, `total`, `span`, `isOver`, `old`). `current()`
   picks the events to show first, for the glance, the home screen and the schedule alike: all that are
-  on now (events can overlap), the first to end first; else the next, with any that start with it.
+  on now (events can overlap), the first to end first; else the next, with any that start with it. With
+  "skip breaks" on (`sSkip`), a break or a meal gives way to a real event.
   Every screen reads the day's events through `events()`, which leaves out prayers if the user hid
   them in the watch's menu (Storage `noPray`, off by default). The site has no field for them, so
   `isPrayer()` goes by the title, and keeps an event when in doubt.
-  `summary()` and `events()` are kept in memory until `drop()`: reading Storage on every draw made
+  `Saved.summary()` and `events()` are kept in memory until `drop()`: reading Storage on every draw made
   scrolling slow. Whatever saves a summary must call `drop()`.
 - `Glance.mc`: the name of the event on now (bold) and how long is left, with a bar; or the next one;
   or two at once (`two()` if both names fit, else the second as `+ name`). It redraws when the minute
   changes and when the background brings data. The right edge comes from the round screen's geometry and
-  the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
+  the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`; the 240 px watches' in `GlanceSmall.mc`).
   A new device needs its numbers added there.
 - `MainView.mc`: pairing (it sends the `/w?pair=` link to the phone with
   `Communications.openWebPage`; a tap or START sends it again), network calls (summary, pairing,
   unpairing), when to fetch (see Bluetooth below), the `Ui` module (colours, fonts, drawn icons, badges), and
-  `HebMenu` (the menu: refresh, the home screen's style, prayers on or off, disconnect).
+  `HebMenu` (the menu: refresh, the home screen's style, the timeline, settings, disconnect).
 - `HomeView.mc`: draws the home screen in one of five styles (`RING`, `LIST`, `DIAL`, `BLOCKS`,
   `CARDS`; Storage `style`), and says what is at a tap (`at()`). Laid out for 416 px. The default is
   `RING`, and `CARDS` on the rectangle and on the watches with few colours. Every style must show:
@@ -278,7 +335,9 @@ simulator's Settings > Connection Type > BLE, and a mock server that never answe
   - The 645 Music has no glances: it is an old-style widget, which opens on the home screen.
   - Memory: the glance and the background have 32 KB and 64 KB. Neither loads the full summary:
     the background saves its lite one as `lite`, both saves write the glance's small copy `gl`,
-    and `Store.summary()` merges `lite` into `sum` for the app.
+    and `Saved.summary()` merges `lite` into `sum` for the app.
+    `evs` is the whole day's events, for the app and `Alerts`; `gl` has only the
+    next 10, trimmed: the 745's glance has about 4 KB left for data.
   - No touchscreen: START opens a cut message (`SectionView.press()`).
   - The 245 and 55 have only 64 KB for the whole app: the code and fonts alone take 54 KB, so
     they are not supported yet. The Forerunner 45 runs no apps.
@@ -293,7 +352,8 @@ simulator's Settings > Connection Type > BLE, and a mock server that never answe
   square's corners off in the glance list, and the Venu draws a ring around it.
 - **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`. On the 240 px
   watches a busy day ran out of it, so `Store.glanceOf()` keeps ten events at most, none that is
-  over, with short names, and `Glance.mc` has lighter `(:fewcolor)` versions. Test changes there with
+  over, with short names, and they have a small glance of their own (`GlanceSmall.mc`, `(:fewcolor)`). The
+  background's code (`Alerts`, `KakasService`) counts too: these watches load it with the glance. Test changes there with
   16 events and long names. Several simulators at once sometimes stop repainting their window: look
   for the draws in the log, not only at the picture.
 

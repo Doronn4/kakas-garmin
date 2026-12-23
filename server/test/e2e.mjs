@@ -183,7 +183,21 @@ assert.match(await again.text(), /name="handle"/, 'a remembered browser goes str
 const help = await (await fetch(`${BASE}/help`)).text();
 assert.match(help, /javascript:/);
 assert.ok(help.includes(JSON.stringify(BASE).replace(/"/g, '&#34;')), 'the bookmark brings the session to this server');
-assert.match(help, /Android/);
+// Each device gets its own steps, whether told by its browser or picked with ?d=.
+const helpFor = async (q, ua) => (await fetch(`${BASE}/help${q}`, { headers: { 'user-agent': ua } })).text();
+const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Mobile Safari/537.36';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+const android = await helpFor('', ANDROID);
+assert.match(android, /כאן ב-Chrome/);
+assert.doesNotMatch(android, /Ctrl\+Shift\+B|כאן ב-Safari/);
+assert.ok(android.includes(`${new URL(BASE).host}/pc`), 'a phone is told where to go on a computer');
+assert.match(await helpFor('', IPHONE), /כאן ב-Safari/);
+assert.match(await helpFor('?d=pc', IPHONE), /Ctrl\+Shift\+B/);
+for (const h of [help, android, await helpFor('', IPHONE)]) assert.match(h, /javascript:/);
+
+const privacy = await fetch(`${BASE}/privacy`); // the store listing links here: open to everyone
+assert.equal(privacy.status, 200);
+assert.match(await privacy.text(), /In English/);
 
 // Disconnect everything: Claude stops, and must connect again.
 await fetch(`${MOCK}/__config?expires_in=3600`);

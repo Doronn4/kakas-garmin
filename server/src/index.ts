@@ -6,6 +6,8 @@
 // their session over once per browser with a bookmark (`kk`) run on kakas.org (/help). The
 // server keeps one session per person (account.ts) for Claude and all their watches, and
 // remembers the browser, so connecting Claude or another watch from it is one tap.
+// On Android the bookmark is hard to run, so there a person signs in with Google in another tab,
+// which ends on a kakas.org address with a one-time code, and pastes that address here (/paste).
 // With GOOGLE_SIGN_IN = "on", a Google button signs in directly instead; that needs this
 // Worker's address on the site's Supabase Redirect URLs list.
 import OAuthProvider, { AuthorizationError, CimdFetchError, OAuthError, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
@@ -23,7 +25,7 @@ import {
   signedIn,
   type Account,
 } from './account';
-import { accountPage, consentPage, errorPage, helpPage, homePage, linkPage, page, signInPage, watchDone, watchPage } from './pages';
+import { accountPage, consentPage, deviceOf, errorPage, helpPage, homePage, linkPage, page, pcPage, privacyPage, signInPage, watchDone, watchPage } from './pages';
 import { Rest, SupabaseAuthError, exchangeCode, googleAuthorizeUrl, refreshSession, s256, type SupabaseConfig, type SupabaseSession } from './supabase';
 import { buildServer } from './tools';
 import { pairLink, pairPoll, pairStart, summary as watchSummary, unpair } from './watch';
@@ -37,6 +39,7 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   GOOGLE_SIGN_IN?: string; // "on" shows a Google sign-in button (see above)
+  CONTACT_EMAIL?: string; // shown publicly on /privacy
 }
 
 /** A Claude grant's props. Grants from before accounts carried the session itself. */
@@ -50,6 +53,23 @@ interface Props {
 const SCOPES = ['kakas:read'];
 const cfg = (env: Env): SupabaseConfig => ({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY });
 const GOOGLE_STATE = '__Host-kk-g';
+
+// Signing in by pasting an address (/paste): the site's sign-in may only return to kakas.org, so
+// it returns to a plain image there, where no script uses the code or clears the address.
+// The code is of use only with the verifier, which stays in this browser's cookie (PKCE): an
+// address copied from another browser, or by someone else, signs nobody in.
+const PASTE_RETURN = 'https://kakas.org/kks-logo.png';
+const PASTE_COOKIE = '__Host-kk-v';
+const pasteCookie = (v: string, maxAge: number) => `${PASTE_COOKIE}=${v}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+
+/** The one-time code in a pasted kakas.org address, or null. */
+export function pastedCode(raw: string): string | null {
+  const text = raw.match(/https?:\/\/\S+/)?.[0] ?? `https://${raw.trim()}`; // Chrome may hide the https://
+  if (!URL.canParse(text)) return null;
+  const u = new URL(text);
+  const code = u.searchParams.get('code') ?? '';
+  return /(^|\.)kakas\.org$/.test(u.hostname) && /^[A-Za-z0-9_-]{8,200}$/.test(code) ? code : null;
+}
 
 /** The refresh token, whether pasted alone or as the whole stored session JSON. */
 export function parseConnectionCode(raw: string): string | null {
@@ -93,10 +113,12 @@ const authHandler: ExportedHandler<Env> = {
     const oauth = env.OAUTH_PROVIDER;
     const google = env.GOOGLE_SIGN_IN === 'on';
     const here = url.pathname + url.search;
+    const device = deviceOf(req.headers.get('User-Agent'));
+    const signInBody = (purpose: string, error?: string, d = device) => signInPage(purpose, { device: d, origin: url.origin, error, google });
     const switchTo = (path: string) => `/signin?next=${encodeURIComponent(path)}`;
     /** The sign-in page, coming back to `back` afterwards. */
     const signIn = (purpose: string, back: string, error?: string, status = 200) =>
-      page('התחברות לקקסיה', signInPage(purpose, { error, google }), status, new Headers({ 'Set-Cookie': keepNext(back) }));
+      page('התחברות לקקסיה', signInBody(purpose, error), status, new Headers({ 'Set-Cookie': keepNext(back) }));
 
     try {
       // Browser forms only: the watch's /watch/* calls come through the phone, not a page.
@@ -141,13 +163,13 @@ const authHandler: ExportedHandler<Env> = {
       }
 
       if (url.pathname === '/link' && req.method === 'GET') {
-        return page('התחברות לקקסיה', linkPage(signInPage('', { google })));
+        return page('התחברות לקקסיה', linkPage(signInBody('')));
       }
 
       if (url.pathname === '/link' && req.method === 'POST') {
         const form = await req.formData();
         const code = parseConnectionCode(String(form.get('t') ?? ''));
-        const again = (msg: string) => page('התחברות לקקסיה', signInPage('', { error: msg, google }), 400);
+        const again = (msg: string) => page('התחברות לקקסיה', signInBody('', msg), 400);
         if (!code) return again('ההתחברות לא הגיעה. מפעילים את הסימנייה שוב בתוך kakas.org.');
         let session: SupabaseSession;
         try {
@@ -162,6 +184,31 @@ const authHandler: ExportedHandler<Env> = {
         return signInDone(req, env, session);
       }
 
+      if (url.pathname === '/paste/go' && req.method === 'GET') {
+        const verifier = randomToken();
+        const headers = new Headers({ 'Set-Cookie': pasteCookie(verifier, 600) });
+        return redirect(googleAuthorizeUrl(cfg(env), PASTE_RETURN, await s256(verifier)), headers, 302);
+      }
+
+      if (url.pathname === '/paste') {
+        if (req.method !== 'POST') return redirect('/help?d=android');
+        const again = (msg: string) => page('התחברות לקקסיה', signInBody('', msg, 'android'), 400);
+        const verifier = readCookie(req, PASTE_COOKIE);
+        const code = pastedCode(String((await req.formData()).get('u') ?? ''));
+        if (!code) return again('זו לא הכתובת הנכונה. מעתיקים את כל הכתובת מהלשונית שבה מופיע הסמל של הקקסיה.');
+        if (!verifier) return again('עברו יותר מ-10 דקות, או שההתחברות התחילה בדפדפן אחר. מתחילים שוב משלב 1.');
+        let session: SupabaseSession;
+        try {
+          session = await exchangeCode(cfg(env), code, verifier);
+        } catch (e) {
+          if (e instanceof SupabaseAuthError && e.status < 500) return again('הכתובת כבר לא תקפה. מתחילים שוב משלב 1, ומדביקים תוך 5 דקות.');
+          throw e;
+        }
+        const done = await signInDone(req, env, session);
+        done.headers.append('Set-Cookie', pasteCookie('', 0));
+        return done;
+      }
+
       if (url.pathname === '/signin/google' && google) {
         const verifier = randomToken();
         const state = randomToken(16);
@@ -174,12 +221,25 @@ const authHandler: ExportedHandler<Env> = {
         const state = url.searchParams.get('state') ?? '';
         const code = url.searchParams.get('code');
         const verifier = state && readCookie(req, GOOGLE_STATE) === state ? await env.OAUTH_KV.get(`gsi:${state}`) : null;
-        if (!code || !verifier) return page('התחברות לקקסיה', signInPage('', { error: 'ההתחברות עם Google לא הושלמה. אפשר לנסות שוב, או להשתמש בסימנייה.', google }), 400);
+        if (!code || !verifier) return page('התחברות לקקסיה', signInBody('', 'ההתחברות עם Google לא הושלמה. אפשר לנסות שוב, או להשתמש בסימנייה.'), 400);
         await env.OAUTH_KV.delete(`gsi:${state}`);
         return signInDone(req, env, await exchangeCode(cfg(env), code, verifier));
       }
 
-      if (url.pathname === '/help') return page('הסימנייה kk', helpPage(url.origin));
+      if (url.pathname === '/help') {
+        const d = url.searchParams.get('d');
+        const picked = d === 'iphone' || d === 'android' || d === 'pc';
+        return page('איך מתחברים', helpPage(url.origin, picked ? d : device, picked));
+      }
+      if (url.pathname === '/pc') {
+        const who = await signedIn(req, env);
+        // The bookmark then lands on the page that asks for the watch's code, unless the person
+        // came here in the middle of something else (connecting Claude, or a watch's link).
+        const headers = new Headers();
+        if (!who && nextPath(req) === '/') headers.set('Set-Cookie', keepNext('/w'));
+        return page('חיבור השעון מהמחשב', pcPage(url.origin, who), 200, headers);
+      }
+      if (url.pathname === '/privacy') return page('פרטיות', privacyPage(env.CONTACT_EMAIL));
 
       // ---------- the watch ----------
       if (url.pathname === '/watch/pair/start' && req.method === 'POST') return pairStart(env, url.origin);

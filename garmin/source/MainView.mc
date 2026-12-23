@@ -4,6 +4,7 @@
 // This view also does the talking to the server: the summary, pairing and unpairing. All of it
 // goes through the phone's Bluetooth, which comes and goes, so nothing waits for it: the
 // screens always draw what is saved, and tick() tries again and gives up on what got stuck.
+import Toybox.Application;
 import Toybox.Attention;
 import Toybox.Background;
 import Toybox.Communications;
@@ -32,6 +33,19 @@ module Ui {
     var rect = false;
     var width = 0;
     var height = 0;
+
+    // An event's colour by its kind (ev[4], from the server's kind()).
+    function kindColor(e as Array) as Number {
+        var k = e.size() > 4 ? e[4] : null;
+        if ("a".equals(k)) { return 0x3B82F6; }   // academy
+        if ("t".equals(k)) { return 0x22C55E; }   // team
+        if ("c".equals(k)) { return 0xF97316; }   // company
+        if ("b".equals(k)) { return 0x71717A; }   // breaks
+        if ("m".equals(k)) { return 0x9CA3AF; }   // meals and prayers
+        if ("l".equals(k)) { return 0xA855F7; }   // ל"ע
+        if ("r".equals(k)) { return 0x94A3B8; }   // routine
+        return 0x14B8A6;
+    }
 
     function load() as Void {
         if (fs == null) {
@@ -67,7 +81,7 @@ module Ui {
 
     // Is the summary today's? If not, nothing in it is on now, or over.
     function live() as Boolean {
-        var sum = Store.summary();
+        var sum = Saved.summary();
         return sum != null && Store.today().equals(sum.get("day"));
     }
 
@@ -179,7 +193,7 @@ class MainView extends WatchUi.View {
             }
             return;
         }
-        if (_short != null && !_asked && now - _since > 15 && Store.summary() != null) {
+        if (_short != null && !_asked && now - _since > 15 && Saved.summary() != null) {
             // A problem was shown for long enough; if the data gets old, the screen says so.
             _short = null;
             WatchUi.requestUpdate();
@@ -195,7 +209,7 @@ class MainView extends WatchUi.View {
         }
         if (!online) {
             // Nothing to show at all: say why.
-            if (_status == null && Store.summary() == null) {
+            if (_status == null && Saved.summary() == null) {
                 failed(Communications.BLE_CONNECTION_UNAVAILABLE);
             }
             return;
@@ -245,10 +259,10 @@ class MainView extends WatchUi.View {
 
     private function fetch() as Void {
         wait();
-        if (Store.summary() == null) {
+        if (Saved.summary() == null) {
             _status = "טוען…";
         }
-        if (_asked || Store.summary() == null) {
+        if (_asked || Saved.summary() == null) {
             WatchUi.requestUpdate();
         }
         if (Mode.DIRECT) {
@@ -258,7 +272,7 @@ class MainView extends WatchUi.View {
         }
         Communications.makeWebRequest(
             Store.server() + "/watch/summary",
-            _lite ? { "lite" => "1" } : null,
+            _lite ? { "lite" => "1", "next" => "1" } : null,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
                 :headers => { "Authorization" => "Bearer " + Store.token() },
@@ -276,8 +290,9 @@ class MainView extends WatchUi.View {
         if (code == 200 && data instanceof Dictionary) {
             // Rebuilds the open screens only if there is news, so a message being read stays
             // open and the schedule stays where it was.
-            var news = !same(data, Store.summary());
+            var news = !same(data, Saved.summary());
             Store.save(data, _lite);
+            Alerts.scheduleNext();
             succeeded(news);
         } else if (code == 401) {
             _asked = false;
@@ -297,6 +312,7 @@ class MainView extends WatchUi.View {
         _busy = false;
         _direct = null;
         if (err == null) {
+            Alerts.scheduleNext();
             succeeded(true);
         } else {
             failed(err);
@@ -323,7 +339,7 @@ class MainView extends WatchUi.View {
         var wait = _fails > 4 ? FRESH : 15 << _fails;
         _fails++;
         _next = Time.now().value() + (wait > FRESH ? FRESH : wait);
-        if (_asked || Store.summary() == null) {
+        if (_asked || Saved.summary() == null) {
             _status = code instanceof String ? code : errorText(code);
             _short = code == Communications.BLE_CONNECTION_UNAVAILABLE ? "אין טלפון"
                 : (code == Communications.NETWORK_REQUEST_TIMED_OUT || code == Communications.BLE_HOST_TIMEOUT ? "אין תשובה"
@@ -425,7 +441,7 @@ class MainView extends WatchUi.View {
             stopTimer();
             _pair = null;
             Store.setToken(data.get("token") as String);
-            Store.schedule();
+            Alerts.scheduleNext();
             if (Attention has :vibrate) {
                 Attention.vibrate([new Attention.VibeProfile(60, 250)]);
             }
@@ -493,7 +509,7 @@ class MainView extends WatchUi.View {
     // ---------- input ----------
 
     function ready() as Boolean {
-        return _pair == null && Store.summary() != null;
+        return _pair == null && Saved.summary() != null;
     }
 
     function move(dir as Number) as Void {
@@ -555,7 +571,7 @@ class MainView extends WatchUi.View {
         var cx = w / 2;
         var cy = k / 2;
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-        var sum = Store.summary();
+        var sum = Saved.summary();
 
         if (sum == null) {
             _home.clear();
@@ -686,10 +702,23 @@ module HebMenu {
         WatchUi.switchToView(menu, new KakasMenuDelegate(view, 0), WatchUi.SLIDE_LEFT);
     }
 
-    // Refresh, the style, prayers on or off, and disconnect, from the home screen (depth 0) or a section (depth 1).
+    // The settings, each showing its value; selecting one changes it.
+    function prefs(focus as Number) as WatchUi.CustomMenu {
+        var lead = Store.alertLead();
+        var menu = make("הגדרות", [
+            [:alert, lead == 0 ? "התראה: כבויה" : "התראה: " + lead + " דק׳", null],
+            [:skip, Store.skipOn() ? "הפסקות: מדלג" : "הפסקות: מציג", null],
+            [:brief, Store.briefOn() ? "תדריך: פועל" : "תדריך: כבוי", null],
+            [:prayers, Store.prayersHidden() ? "תפילות: מוסתרות" : "תפילות: מוצגות", null]
+        ]);
+        menu.setFocus(focus);
+        return menu;
+    }
+
+    // From the home screen (depth 0) or a section (depth 1).
     function settings(view as MainView, depth as Number) as Void {
         var items = [[:refresh, "רענון", null], [:style, "עיצוב המסך", null],
-            [:prayers, Store.prayersHidden() ? "הצג תפילות" : "הסתר תפילות", null]];
+            [:timeline, "ציר זמן", null], [:prefs, "הגדרות", null]];
         if (!Mode.DIRECT) {     // the direct build has no pairing to undo: its login is built in
             items.add([:unpair, "ניתוק השעון", Ui.WARN]);
         }
@@ -733,7 +762,7 @@ class HebItem extends WatchUi.CustomMenuItem {
         var h = dc.getHeight();
         // The menu marks the focused item itself.
         dc.setColor(_color != null ? _color as Number : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 3 / 4),
+        dc.drawText(w / 2, h / 2, _font, Rtl.fit(dc, _text, _font, w * 5 / 6),
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
@@ -758,10 +787,31 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id instanceof Number) {
             Home.setStyle(id);
             WatchUi.popView(WatchUi.SLIDE_DOWN);
-        } else if (id == :prayers) {
-            Store.hidePrayers(!Store.prayersHidden());
-            WatchUi.popView(WatchUi.SLIDE_DOWN);
+        } else if (id == :timeline) {
+            var t = new TimelineView();
+            WatchUi.switchToView(t, new TimelineDelegate(t), WatchUi.SLIDE_LEFT);
+        } else if (id == :prefs) {
+            WatchUi.switchToView(HebMenu.prefs(0), new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_LEFT);
+        } else if (id == :alert || id == :skip || id == :brief || id == :prayers) {
+            // Change it, then show the menu again with the new value.
+            var s = Application.Storage;
+            var focus = 0;
+            if (id == :alert) {
+                var l = Store.alertLead();
+                s.setValue("sAlert", l == 0 ? 5 : (l == 5 ? 10 : (l == 10 ? 15 : 0)));
+            } else if (id == :skip) {
+                s.setValue("sSkip", !Store.skipOn());
+                focus = 1;
+            } else if (id == :brief) {
+                s.setValue("sBrief", !Store.briefOn());
+                focus = 2;
+            } else {
+                Saved.hidePrayers(!Store.prayersHidden());
+                focus = 3;
+            }
+            Alerts.scheduleNext();
             _view.changed();
+            WatchUi.switchToView(HebMenu.prefs(focus), new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_IMMEDIATE);
         } else if (id == :unpair) {
             // Asked first, with "cancel" on top.
             WatchUi.switchToView(

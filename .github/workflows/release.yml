@@ -1,0 +1,216 @@
+# Releases what is on main and not live yet: the server, the public watch app, or both. It waits for
+# the owner's approval first (the "release" environment, which also holds the secrets).
+# See "גרסה חדשה" in README.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check: build and sign in, but change nothing. release: release what is not live yet.'
+        type: choice
+        options: [check, release]
+        default: check
+
+permissions:
+  contents: read
+
+env:
+  SERVER_URL: https://kakas-mcp.doronm.workers.dev
+  MODE: ${{ inputs.mode || 'release' }}
+
+jobs:
+  plan:
+    name: What is new
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # to cancel older releases that still wait for approval
+    outputs:
+      server: ${{ steps.plan.outputs.server }}
+      watch: ${{ steps.plan.outputs.watch }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: |
+          version=$(sed -nE 's/.*<iq:application .* version="([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' garmin/manifest.xml)
+          [ -n "$version" ] || { echo "::error::manifest.xml has no version like 1.2.0"; exit 1; }
+          server=true
+          if git rev-parse --verify --quiet refs/tags/server-live > /dev/null &&
+             git diff --quiet refs/tags/server-live HEAD -- server ':!server/README.md' ':!server/test'; then server=false; fi
+          watch=true
+          if git rev-parse --verify --quiet "refs/tags/v$version" > /dev/null; then
+            watch=false
+            git diff --quiet "refs/tags/v$version" HEAD -- garmin/source garmin/mode/server 'garmin/resources*' garmin/manifest.xml garmin/monkey.jungle ||
+              echo "::notice::The watch app changed since $version, but its version did not, so it is not released."
+          fi
+          if [ "$MODE" = check ]; then server=true watch=true; fi
+          printf '%s\n' "server=$server" "watch=$watch" "version=$version" | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "### $MODE"
+            echo "- Server: $([ $server = true ] && echo yes || echo 'nothing new')"
+            echo "- Watch app $version: $([ $watch = true ] && echo yes || echo 'nothing new')"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # This run has everything an older one had, so only the newest should ask for approval.
+      - name: Cancel older releases that wait for approval
+        if: env.MODE == 'release' && (steps.plan.outputs.server == 'true' || steps.plan.outputs.watch == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --status waiting --json databaseId --jq '.[].databaseId' |
+            while read -r id; do
+              if [ "$id" -lt "$GITHUB_RUN_ID" ]; then gh run cancel -R "$GITHUB_REPOSITORY" "$id" || true; fi
+            done
+
+  checks:
+    name: Checks
+    needs: plan
+    if: needs.plan.outputs.server == 'true' || needs.plan.outputs.watch == 'true'
+    uses: ./.github/workflows/checks.yml
+
+  # One job, so one approval is enough and the secrets never leave it. Windows, because
+  # build-store.ps1 is the build that has been used and tested all along.
+  release:
+    name: Release
+    needs: [plan, checks]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: release
+    # A release that waits for approval holds its group, so a check run needs one of its own.
+    concurrency:
+      group: release-${{ inputs.mode || 'release' }}
+      cancel-in-progress: false
+    permissions:
+      contents: write # the tags and the GitHub release
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      WRANGLER_SEND_METRICS: 'false'
+      SDK_VERSION: 9.3.1
+      SDK_MANAGER_VERSION: 0.8.4
+      SDK_MANAGER_SHA256: 989cb7e037330213ada7d77a977adac7dc05468465998c503684e2abc9f790bf
+      # The Connect IQ SDK licence the owner accepted in the SDK Manager. If Garmin changes it, this
+      # stops: read and accept the new one there, and copy agreement-hash from
+      # %APPDATA%\Garmin\ConnectIQ\sdkmanager-config.ini.
+      SDK_AGREEMENT: CC737BBBA104D7740D5BBCF27D0F6382
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # An approval given late, or a re-run, must not put an older version back.
+      - name: Is this still the newest main?
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [ "$newest" = "$GITHUB_SHA" ] || { echo "::error::main moved on since this run. Use the newest Release run."; exit 1; }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # The watch app: everything that can fail comes before anything goes live.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: needs.plan.outputs.watch == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install the Connect IQ SDK and the watches
+        if: needs.plan.outputs.watch == 'true'
+        env:
+          GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+        run: |
+          [ -n "$GARMIN_USERNAME" ] && [ -n "$GARMIN_PASSWORD" ] || { echo "::error::Add GARMIN_USERNAME and GARMIN_PASSWORD to the release environment."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/sdk-manager" && cd "$RUNNER_TEMP/sdk-manager"
+          curl --silent --show-error --fail --location --retry 3 --output tool.tar.gz \
+            "https://github.com/lindell/connect-iq-sdk-manager-cli/releases/download/v$SDK_MANAGER_VERSION/connect-iq-sdk-manager-cli_${SDK_MANAGER_VERSION}_Windows_x86_64.tar.gz"
+          echo "$SDK_MANAGER_SHA256  tool.tar.gz" | sha256sum --check --strict
+          tar -xzf tool.tar.gz
+          ./connect-iq-sdk-manager agreement accept --agreement-hash="$SDK_AGREEMENT"
+          ./connect-iq-sdk-manager login
+          ./connect-iq-sdk-manager sdk set "$SDK_VERSION"
+          ./connect-iq-sdk-manager device download --manifest="$(cygpath -m "$GITHUB_WORKSPACE")/garmin/manifest.xml"
+          echo "SDK=$(./connect-iq-sdk-manager sdk current-path)" >> "$GITHUB_ENV"
+      - name: Build and sign the watch app
+        if: needs.plan.outputs.watch == 'true'
+        shell: powershell
+        env:
+          DEVELOPER_KEY: ${{ secrets.CONNECTIQ_DEVELOPER_KEY }}
+        run: |
+          if (-not $env:DEVELOPER_KEY) { throw 'Add CONNECTIQ_DEVELOPER_KEY to the release environment.' }
+          $key = Join-Path $env:RUNNER_TEMP 'developer_key.der'
+          try {
+            [System.IO.File]::WriteAllBytes($key, [Convert]::FromBase64String($env:DEVELOPER_KEY))
+            & .\garmin\tools\build-store.ps1 -Public -Sdk $env:SDK -Key $key
+          } finally {
+            Remove-Item -LiteralPath $key -Force -ErrorAction SilentlyContinue
+          }
+      - name: Keep the package
+        if: needs.plan.outputs.watch == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kakas-public-${{ needs.plan.outputs.version }}
+          path: garmin/bin/kakas-public-${{ needs.plan.outputs.version }}.iq
+          if-no-files-found: error
+      - name: Check the store sign-in and listing
+        if: needs.plan.outputs.watch == 'true'
+        env:
+          GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+        run: node garmin/tools/publish-store.mjs check
+
+      # The server, before the app that may need it.
+      - name: Install the server's packages
+        if: needs.plan.outputs.server == 'true'
+        working-directory: server
+        run: npm ci --no-audit --no-fund
+      - name: Check the Cloudflare sign-in
+        if: needs.plan.outputs.server == 'true'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::Add CLOUDFLARE_API_TOKEN to the release environment."; exit 1; }
+          npx wrangler deploy --dry-run
+          npx wrangler deployments list > /dev/null
+      - name: Deploy the server
+        if: needs.plan.outputs.server == 'true' && env.MODE == 'release'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler deploy --message "$GITHUB_SHA"
+          node test/live.mjs "$SERVER_URL"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/server-live" -f sha="$GITHUB_SHA" -F force=true --silent ||
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/server-live -f sha="$GITHUB_SHA" --silent
+
+      - name: Upload the watch app to the store
+        if: needs.plan.outputs.watch == 'true' && env.MODE == 'release'
+        env:
+          GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+        run: node garmin/tools/publish-store.mjs publish --iq "garmin/bin/kakas-public-$VERSION.iq"
+      - name: Make the GitHub release
+        if: needs.plan.outputs.watch == 'true' && env.MODE == 'release'
+        run: |
+          gh release create "v$VERSION" "garmin/bin/kakas-public-$VERSION.iq" -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file "garmin/store/whats-new/$VERSION.md"
+      - name: What to do now
+        if: failure()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<END
+          ### The release did not finish
+          The step that failed is marked above. Fix it and choose **Re-run failed jobs**: what is already done is skipped or harmless to repeat.
+          If only the store upload fails, the package may be under Artifacts, to upload by hand at https://apps.garmin.com/developer/dashboard with the text from garmin/store/whats-new/$VERSION.md. Then run this again, or add the tag v$VERSION.
+          If the server is broken: in server/, \`npx wrangler rollback\`.
+          END

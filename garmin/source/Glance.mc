@@ -1,6 +1,7 @@
 // The glance, in the watch's list of them: the name of the event on now, how long is left and a
 // bar of how much of it has passed; else the next event, and in how long. Two at once: a line
 // for each if the names fit, else the other one's name under the first. With no event: that, and what is open.
+// The older watches have their own, smaller one: GlanceSmall.mc.
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
@@ -8,7 +9,7 @@ import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
-(:glance)
+(:glance, :fullcolor)
 class KakasGlance extends WatchUi.GlanceView {
     private const NOW = 0x5BD67A;
     private const NEXT = 0x4FA3FF;
@@ -23,18 +24,7 @@ class KakasGlance extends WatchUi.GlanceView {
     function initialize() {
         GlanceView.initialize();
         _font = WatchUi.loadResource(Rez.Fonts.HebG);
-        _bold = bold();
-    }
-
-    // The older watches have little memory for a glance: one font there.
-    (:fullcolor)
-    private function bold() {
-        return WatchUi.loadResource(Rez.Fonts.HebGB);
-    }
-
-    (:fewcolor)
-    private function bold() {
-        return _font;
+        _bold = WatchUi.loadResource(Rez.Fonts.HebGB);
     }
 
     // The minutes left go down while the glance is on the screen.
@@ -191,7 +181,6 @@ class KakasGlance extends WatchUi.GlanceView {
 
     // The name at the right, how long is left (or until it starts) at the left. False, and
     // nothing drawn, if a name has to be cut for it.
-    (:fullcolor)
     private function two(dc as Dc, a as Array, b as Array, now as Number) as Boolean {
         var h = dc.getHeight();
         var row = dc.getFontHeight(_font) * 38 / 41;
@@ -216,16 +205,10 @@ class KakasGlance extends WatchUi.GlanceView {
         return true;
     }
 
-    (:fewcolor)
-    private function two(dc as Dc, a as Array, b as Array, now as Number) as Boolean {
-        return false;       // too narrow for it, and short of memory
-    }
-
     // Where a row centred at `y` can end on the right and still be seen whole: the round
     // screen's edge a few pixels above the row's middle (where the letters' tops are).
     // The glance's place on the screen is the device's: these are from its simulator
     // files; another device is taken to have the glance end at the screen's right edge.
-    (:fullcolor)
     private function right(w as Number, y as Number) as Number {
         var ds = System.getDeviceSettings();
         if (ds.screenShape == System.SCREEN_SHAPE_RECTANGLE) { // Venu Sq 2: no round edge
@@ -264,15 +247,6 @@ class KakasGlance extends WatchUi.GlanceView {
             y0 = 7;
         }
         return edge(w, sw, x0, y0 + y);
-    }
-
-    // The older watches: all 240 px and round. The device settings are a large object, and with
-    // 32 KB for the whole glance it ran out of memory on them.
-    (:fewcolor)
-    private function right(w as Number, y as Number) as Number {
-        // Forerunner 945 (its simulator.json says -2, which cuts more than the screen does),
-        // else 245 Music and 745 (151 wide).
-        return w == 161 ? edge(w, 240, 71, 4 + y) : edge(w, 240, 70, 9 + y);
     }
 
     // The round edge at the screen's height `y`, in the glance's own x.

@@ -85,7 +85,7 @@ class ScheduleMenu extends WatchUi.CustomMenu {
     }
 
     private function events() as Array {
-        var ev = Store.events(Store.summary());
+        var ev = Store.events(Saved.summary());
         var keys = System.getDeviceSettings().inputButtons;
         if (!Ui.live() || (keys & System.BUTTON_INPUT_UP) != 0) {
             return ev;
@@ -107,7 +107,7 @@ class ScheduleMenu extends WatchUi.CustomMenu {
     }
 
     private function heading() as String {
-        var sum = Store.summary();
+        var sum = Saved.summary();
         return sum != null && !Store.today().equals(sum.get("day")) ? "לו\"ז (לא עדכני)" : "היום";
     }
 
@@ -216,7 +216,9 @@ class EventItem extends WatchUi.CustomMenuItem {
         // A stripe at the right: green on what is on now, blue on what is to come, grey on what
         // is over.
         var bw = Ui.width * 7 / 454;
-        dc.setColor(_on ? Ui.NOW : (_over ? Graphics.COLOR_DK_GRAY : Ui.ACCENT), Graphics.COLOR_TRANSPARENT);
+        // In its kind's colour, if the server said what it is.
+        var kind = (_e as Array).size() > 4 ? Ui.kindColor(_e as Array) : (_on ? Ui.NOW : Ui.ACCENT);
+        dc.setColor(_over ? Graphics.COLOR_DK_GRAY : kind, Graphics.COLOR_TRANSPARENT);
         dc.fillRoundedRectangle(_bx, h / 7, bw, h - 2 * (h / 7), bw / 2);
 
         var tr = _bx - Ui.width * 12 / 454;

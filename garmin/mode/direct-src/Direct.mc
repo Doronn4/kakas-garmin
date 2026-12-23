@@ -577,7 +577,8 @@ class Direct {
 
     // A day's events as the site shows them (the server's eventsFor()): my personal schedule for
     // the day, if it has a row, replaces the company's, team's and arrays'. Hidden ones dropped,
-    // by start time, exact repeats dropped. [start, end, title, location].
+    // by start time, exact repeats dropped. [start, end, title, location, kind]. The lite list is
+    // the next events only (what is over is left out), as on the server.
     private function events(s as Dictionary, arrays as Array, date as String) as Array {
         var own = null;
         var ps = s["personal_schedule"];
@@ -596,18 +597,38 @@ class Direct {
             rows.addAll(rowsOn(arrays, date));
         }
         var max = _lite ? 12 : 30;
+        var now = Store.nowMinutes();
+        var live = _lite && date.equals(Store.today());
         var out = [] as Array;
         for (var i = 0; i < rows.size(); i++) {
             var e = rows[i];
             if (!(e instanceof Dictionary) || e["hidden"] == true) {
                 continue;
             }
-            var ev = [hhmm5(e["time_start"]), hhmm5(e["time_end"]), line(e["title"], 48), _lite ? "" : line(e["location"], 32)];
+            var ev = [hhmm5(e["time_start"]), hhmm5(e["time_end"]), line(e["title"], 48), _lite ? "" : line(e["location"], 32), kind(e["category"])];
+            if (live && Store.isOver(ev, now)) {
+                continue;
+            }
             if (!seen(out, ev)) {
                 out = insert(out, ev, 0);
             }
         }
         return out.size() > max ? out.slice(0, max) : out;
+    }
+
+    // The server's kind(): one letter from the category (see watch.ts).
+    private function kind(c) as String {
+        if (!(c instanceof String)) {
+            return "";
+        }
+        if (c.find("הפסק") != null) { return "b"; }
+        if (c.find("ארוחות") != null || c.find("תפילות") != null) { return "m"; }
+        if (c.find("אקדמיה") != null) { return "a"; }
+        if (c.find("צוותי") != null) { return "t"; }
+        if (c.find("פלוגתי") != null) { return "c"; }
+        if (c.find("ל\"ע") != null || c.find("ל.ע") != null) { return "l"; }
+        if (c.find("שגרה") != null) { return "r"; }
+        return "";
     }
 
     private function seen(out as Array, ev as Array) as Boolean {
