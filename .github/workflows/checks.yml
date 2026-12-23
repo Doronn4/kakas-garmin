@@ -60,6 +60,8 @@ jobs:
           node-version: 22
       - name: Store script tests
         run: node --test garmin/tools/publish-store.test.mjs
+      - name: Store description and images
+        run: node garmin/tools/publish-store.mjs files
       # A version with a v<version> tag is already out. A new one needs its What's New text.
       - name: What's New
         run: |

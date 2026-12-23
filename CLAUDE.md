@@ -130,10 +130,15 @@ environment, which holds the secrets. The design is in
 
 - A new watch version is a higher `version` in `manifest.xml` plus `store/whats-new/<version>.md`.
   A change to the watch app without a new version is not released.
-- Tags are the record of what is live: `server-live` (moved by each deploy) and `v<version>`.
+- The store's description, icon, banner and screenshots are the files in `garmin/store/` (see
+  `listing.md` there), and are released when they change, with or without a new version. After a
+  change to the screens, update `preview-screens.png` and run `garmin/tools/make_store_images.py`.
+- Tags are the record of what is live: `server-live` and `store-live` (moved by each deploy and
+  listing update) and `v<version>`.
   A version released by hand needs its tag added, or the workflow tries to release it again.
 - `garmin/tools/publish-store.mjs` uploads to the store with the dashboard's own unofficial calls.
-  It changes only the version and What's New. Its tests run against a made-up store:
+  It changes only the version, the description, What's New and the images. Its tests run against
+  a made-up store:
   `node --test garmin/tools/publish-store.test.mjs`.
 - The repository and its Actions logs are public: never print an answer from Garmin in full.
 

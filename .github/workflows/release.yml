@@ -1,5 +1,6 @@
-# Releases what is on main and not live yet: the server, the public watch app, or both. It waits for
-# the owner's approval first (the "release" environment, which also holds the secrets).
+# Releases what is on main and not live yet: the server, the public watch app, and the description
+# and images of its store listing. It waits for the owner's approval first (the "release"
+# environment, which also holds the secrets).
 # See docs/releasing.md.
 name: Release
 
@@ -32,6 +33,7 @@ jobs:
     outputs:
       server: ${{ steps.plan.outputs.server }}
       watch: ${{ steps.plan.outputs.watch }}
+      listing: ${{ steps.plan.outputs.listing }}
       version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,16 +53,20 @@ jobs:
             git diff --quiet "refs/tags/v$version" HEAD -- garmin/source garmin/mode/server 'garmin/resources*' garmin/manifest.xml garmin/monkey.jungle ||
               echo "::notice::The watch app changed since $version, but its version did not, so it is not released."
           fi
-          if [ "$MODE" = check ]; then server=true watch=true; fi
-          printf '%s\n' "server=$server" "watch=$watch" "version=$version" | tee -a "$GITHUB_OUTPUT"
+          listing=true
+          if git rev-parse --verify --quiet refs/tags/store-live > /dev/null &&
+             git diff --quiet refs/tags/store-live HEAD -- garmin/store/description.md 'garmin/store/*.png' garmin/store/whats-new ':!garmin/store/whats-new/README.md'; then listing=false; fi
+          if [ "$MODE" = check ]; then server=true watch=true listing=true; fi
+          printf '%s\n' "server=$server" "watch=$watch" "listing=$listing" "version=$version" | tee -a "$GITHUB_OUTPUT"
           {
             echo "### $MODE"
             echo "- Server: $([ $server = true ] && echo yes || echo 'nothing new')"
             echo "- Watch app $version: $([ $watch = true ] && echo yes || echo 'nothing new')"
+            echo "- Store description and images: $([ $listing = true ] && echo yes || echo 'nothing new')"
           } >> "$GITHUB_STEP_SUMMARY"
       # This run has everything an older one had, so only the newest should ask for approval.
       - name: Cancel older releases that wait for approval
-        if: env.MODE == 'release' && (steps.plan.outputs.server == 'true' || steps.plan.outputs.watch == 'true')
+        if: env.MODE == 'release' && (steps.plan.outputs.server == 'true' || steps.plan.outputs.watch == 'true' || steps.plan.outputs.listing == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -72,7 +78,7 @@ jobs:
   checks:
     name: Checks
     needs: plan
-    if: needs.plan.outputs.server == 'true' || needs.plan.outputs.watch == 'true'
+    if: needs.plan.outputs.server == 'true' || needs.plan.outputs.watch == 'true' || needs.plan.outputs.listing == 'true'
     uses: ./.github/workflows/checks.yml
 
   # One job, so one approval is enough and the secrets never leave it. Windows, because
@@ -161,7 +167,7 @@ jobs:
           path: garmin/bin/kakas-public-${{ needs.plan.outputs.version }}.iq
           if-no-files-found: error
       - name: Check the store sign-in and listing
-        if: needs.plan.outputs.watch == 'true'
+        if: needs.plan.outputs.watch == 'true' || needs.plan.outputs.listing == 'true'
         env:
           GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
@@ -205,6 +211,16 @@ jobs:
         run: |
           gh release create "v$VERSION" "garmin/bin/kakas-public-$VERSION.iq" -R "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$VERSION" --notes-file "garmin/store/whats-new/$VERSION.md"
+      # After the new version, so that a problem with an image does not hold it back.
+      - name: Update the store's description and images
+        if: needs.plan.outputs.listing == 'true' && env.MODE == 'release'
+        env:
+          GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+        run: |
+          node garmin/tools/publish-store.mjs listing
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/store-live" -f sha="$GITHUB_SHA" -F force=true --silent ||
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/store-live -f sha="$GITHUB_SHA" --silent
       - name: What to do now
         if: failure()
         run: |

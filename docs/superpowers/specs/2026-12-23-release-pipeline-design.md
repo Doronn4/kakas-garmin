@@ -38,6 +38,7 @@ download the watches' files.
 
 ## Not included
 
-- The beta app, the cable installer, and the listing's other fields (title, description, images): by hand.
+- The beta app, the cable installer, and the listing's title and form fields: by hand. (The description and
+  images were by hand too at first; they are released with the rest since 1.2.0.)
 - Building the watch app on pull requests: it needs the Garmin login, which pull requests must not get.
 - Undoing a bad deploy: by hand, with `npx wrangler rollback`.
