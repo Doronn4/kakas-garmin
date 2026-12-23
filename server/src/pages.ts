@@ -21,6 +21,8 @@ ul,ol{padding-inline-start:1.3rem}li{margin:.25rem 0}button,.btn{font:inherit;pa
 textarea{width:100%;box-sizing:border-box;font:14px/1.4 ui-monospace,monospace;padding:.6rem;border:1px solid #c7d0db;border-radius:10px;direction:ltr}
 input.code{font:inherit;font-size:1.4rem;width:100%;box-sizing:border-box;padding:.5rem;border:1px solid #c7d0db;border-radius:10px;direction:ltr;text-align:center}
 code{background:#eef2f6;padding:.1rem .3rem;border-radius:5px}.bm{background:#173964;color:#fff;padding:.4rem 1rem;border-radius:999px;text-decoration:none;font-weight:600}
+.step{display:flex;gap:.8rem;margin:1.3rem 0}.step>b{flex:none;width:1.8rem;height:1.8rem;line-height:1.8rem;text-align:center;border-radius:50%;background:#173964;color:#fff}
+.step>div{flex:1;min-width:0}.step h2{margin:.1rem 0 .3rem}.step p{margin:.4rem 0}.step ol{margin:.4rem 0}.pick a,.pick strong{margin-inline-end:.8rem}
 details{margin-top:.8rem}summary{cursor:pointer;color:#173964}
 </style></head><body><div class="card">${body}</div></body></html>`,
     { status, headers }
@@ -44,22 +46,80 @@ localStorage.removeItem(k);location.href=${JSON.stringify(origin)}+'/link#t='+en
   return 'javascript:' + js.replace(/\n/g, '');
 }
 
-const howToRun = `<ul>
-<li><strong>iPhone</strong> (Safari): כפתור הסימניות (הספר) ← <code>kk</code>.</li>
-<li><strong>Android</strong> (Chrome): נוגעים בשורת הכתובת, כותבים <code>kk</code>, ובוחרים מההצעות את הסימנייה (עם הכוכב). מתפריט הסימניות היא לא תעבוד.</li>
-<li><strong>מחשב</strong>: לוחצים על <code>kk</code> בסרגל הסימניות.</li></ul>`;
+/** What the person is reading this on: each has its own way to save and run the bookmark. */
+export type Device = 'iphone' | 'android' | 'pc';
+export function deviceOf(userAgent: string | null): Device {
+  const ua = userAgent ?? '';
+  return /iPhone|iPad|iPod/.test(ua) ? 'iphone' : /Android/.test(ua) ? 'android' : 'pc';
+}
+
+const step = (n: number, title: string, body: string) => `<div class="step"><b>${n}</b><div><h2>${title}</h2>${body}</div></div>`;
+
+/** Copies the bookmark's text; if the browser refuses, shows it to copy by hand. Once per page. */
+const copyButton = (bm: string) => `<button class="go" type="button" onclick="var b=this,t=document.getElementById('bm');navigator.clipboard.writeText(t.value).then(()=>b.textContent='הועתק ✓',()=>{t.hidden=false;t.focus();t.select()})">העתקת הסימנייה</button>
+<textarea id="bm" rows="3" readonly hidden onclick="this.select()">${bm}</textarea>`;
+
+/** An iPad calls itself a Mac, but has a touchscreen: show it the iPhone's steps. Not while /link holds a session. */
+const iPadCheck = `<script>if(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1&&!location.hash)location.replace('/help?d=iphone')</script>`;
+
+/** The three steps, for one device. The only place that explains the bookmark. */
+function tutorial(device: Device, origin: string): string {
+  const bm = escape(bookmarklet(origin));
+  const once = '<p class="muted">פעם אחת בלבד. כבר שמרת? עוברים לשלב 2.</p>';
+  const save = 'שומרים סימנייה בשם kk';
+  const run = 'מפעילים את kk';
+  const approve = 'מאשרים, והדפדפן חוזר לכאן לבד.';
+  if (device === 'iphone') {
+    return (
+      step(1, save, `${once}<ol><li>${copyButton(bm)}</li>
+<li>כאן ב-Safari: כפתור השיתוף ← <strong>הוספת סימנייה</strong> ← בשם כותבים <code>kk</code> ← שמירה.</li>
+<li>כפתור הסימניות (הספר) ← <strong>עריכה</strong> ← <code>kk</code> ← מוחקים את הכתובת ומדביקים במקומה ← סיום.</li></ol>`) +
+      step(2, 'נכנסים ל-kakas.org', `<p>פותחים ב-Safari את <a href="https://kakas.org/">kakas.org</a> ומתחברים. לא מהאפליקציה שעל מסך הבית.</p>`) +
+      step(3, run, `<p>בתוך האתר: כפתור הסימניות (הספר) ← <code>kk</code>. ${approve}</p>`)
+    );
+  }
+  if (device === 'android') {
+    // A link to kakas.org opens its home-screen app where that is installed, and bookmarks do not
+    // run there; an address typed in Chrome stays in Chrome.
+    return (
+      step(1, save, `${once}<ol><li>${copyButton(bm)}</li>
+<li>כאן ב-Chrome: תפריט ⋮ ← הכוכב&nbsp;☆.</li>
+<li>תפריט ⋮ ← <strong>סימניות</strong> ← ⋮ ליד הסימנייה החדשה ← <strong>עריכה</strong>. בשם כותבים <code>kk</code>, ובכתובת מוחקים הכול ומדביקים ← חזרה.</li></ol>`) +
+      step(2, 'נכנסים ל-kakas.org', `<p>כותבים <code>kakas.org</code> בשורת הכתובת של Chrome ומתחברים. לא מהאפליקציה שעל מסך הבית: שם הסימנייה לא עובדת.</p>`) +
+      step(3, run, `<p>בתוך האתר: נוגעים בשורת הכתובת, כותבים <code>kk</code>, ובוחרים את השורה עם הכוכב ☆ (לא את החיפוש). ${approve}</p>
+<p class="muted">לא קרה כלום? כשהאתר פתוח: תפריט ⋮ ← סימניות ← <code>kk</code>. זה עובד ב-Chrome מעודכן.</p>`)
+    );
+  }
+  return (
+    step(1, save, `${once}<ol><li>מציגים את סרגל הסימניות: <strong>Ctrl+Shift+B</strong>, וב-Mac <bdi dir="ltr"><strong>⌘+Shift+B</strong></bdi>.</li>
+<li>גוררים לסרגל את הכפתור הזה: <a class="bm" href="${bm}" onclick="alert('גוררים אותי לסרגל הסימניות, ומפעילים אותי בתוך kakas.org');return false">kk</a></li></ol>
+<details><summary>הגרירה לא עובדת?</summary><p>${copyButton(bm)}</p>
+<p>לחיצה ימנית על סרגל הסימניות ← <strong>הוספת דף</strong> ← בשם כותבים <code>kk</code>, ובכתובת מדביקים ← שמירה.</p></details>`) +
+    step(2, 'נכנסים ל-kakas.org', `<p>פותחים את <a href="https://kakas.org/" target="_blank" rel="noopener">kakas.org</a> באותו דפדפן ומתחברים.</p>`) +
+    step(3, run, `<p>בתוך האתר, לוחצים על <code>kk</code> בסרגל הסימניות. ${approve}</p>`)
+  );
+}
+
+/** Below the steps: the other devices, the way out for a phone, and what the bookmark does. */
+function tutorialNotes(device: Device, origin: string): string {
+  const host = escape(new URL(origin).host);
+  const names: [Device, string][] = [['iphone', 'iPhone'], ['android', 'Android'], ['pc', 'מחשב']];
+  const pick = names.map(([d, name]) => (d === device ? `<strong>${name}</strong>` : `<a href="/help?d=${d}">${name}</a>`)).join('');
+  return `${device === 'pc' ? '' : `<p><strong>לא מסתדר בטלפון?</strong> מחברים את השעון מהמחשב. פותחים שם ב-Chrome את <a href="/pc"><bdi>${host}/pc</bdi></a></p>`}
+<p class="muted pick">ההוראות ל: ${pick}</p>
+<details><summary>מה הסימנייה עושה?</summary>
+<p>היא מעבירה את ההתחברות שלך מ-kakas.org לשרת הזה, לקריאה בלבד. לכן האתר מתנתק בדפדפן הזה${device === 'android' ? ' (וגם באפליקציה שעל מסך הבית)' : ''}, ומתחברים אליו מחדש כרגיל. <a href="/privacy">מה נשמר, ואיך מוחקים</a>.</p>
+<p class="warn">כמו כל התחברות, היא נותנת גישה לחשבון. מפעילים אותה רק כשהיא שולחת לשרת הזה (<bdi>${host}</bdi>).</p></details>`;
+}
 
 /** Signing in: from kakas.org, with the bookmark. `purpose` says what it is for. */
-export function signInPage(purpose: string, opts: { error?: string; google?: boolean } = {}): string {
-  return `<h1>התחברות לקקסיה</h1>
+export function signInPage(purpose: string, opts: { device: Device; origin: string; error?: string; google?: boolean }): string {
+  return `${opts.device === 'pc' ? iPadCheck : ''}<h1>התחברות לקקסיה</h1>
 ${opts.error ? `<p class="err">${escape(opts.error)}</p>` : ''}
-<p>${escape(purpose)} צריך להתחבר פעם אחת בדפדפן הזה. אחר כך הוא נזכר, ומחברים שעונים ואת Claude בלחיצה.</p>
-<ol><li><a href="https://kakas.org/">פותחים את kakas.org</a> כאן, בדפדפן הזה, ומתחברים אליו אם צריך.</li>
-<li>מפעילים את הסימנייה <code>kk</code>:${howToRun}</li>
-<li>מאשרים, וחוזרים לכאן לבד.</li></ol>
-<p><strong>עוד אין לך את הסימנייה?</strong> <a href="/help">ככה שומרים אותה</a> (פעם אחת, כדקה).</p>
-${opts.google ? '<p><a class="btn no" href="/signin/google">או: התחברות עם Google</a></p>' : ''}
-<p class="muted">הסימנייה מעבירה את ההתחברות מהאתר לשרת הזה, ולכן האתר בדפדפן הזה מתנתק. מתחברים אליו מחדש כרגיל. <a href="/privacy">מה נשמר, ואיך מוחקים</a>.</p>`;
+<p>${escape(purpose)} מתחברים פעם אחת בדפדפן הזה, והוא יזכור.</p>
+${opts.google ? '<p><a class="btn go" href="/signin/google">התחברות עם Google</a></p><p>או עם סימנייה:</p>' : ''}
+${tutorial(opts.device, opts.origin)}
+${tutorialNotes(opts.device, opts.origin)}`;
 }
 
 /** /link: the bookmark lands here with the session in #t=; post it, out of the address bar. */
@@ -70,34 +130,23 @@ export function linkPage(signIn: string): string {
 document.getElementById('in').innerHTML='<h1>מתחברים…</h1>';document.getElementById('t').value=decodeURIComponent(m[1]);document.getElementById('f').submit()})()</script>`;
 }
 
-export function helpPage(origin: string): string {
-  const bm = escape(bookmarklet(origin));
-  return `<h1>הסימנייה <code>kk</code></h1>
-<p>הסימנייה מחברת את הקקסיה לשעון ול-Claude. שומרים אותה פעם אחת, בדפדפן שבו נכנסים ל-kakas.org.</p>
-<p><button class="go" type="button" onclick="navigator.clipboard.writeText(document.getElementById('bm').value).then(()=>this.textContent='הועתק ✓',()=>{var t=document.getElementById('bm');t.focus();t.select()})">העתקת הטקסט של הסימנייה</button></p>
-<textarea id="bm" rows="3" readonly onclick="this.select()">${bm}</textarea>
+/** /help: the same steps, for any device (?d=). */
+export function helpPage(origin: string, device: Device, picked = false): string {
+  return `${device === 'pc' && !picked ? iPadCheck : ''}<h1>איך מתחברים</h1>
+<p>שלושה שלבים, כמה דקות. אחר כך הדפדפן זוכר, וכל חיבור נוסף הוא בלחיצה.</p>
+${tutorial(device, origin)}
+${tutorialNotes(device, origin)}`;
+}
 
-<h2>iPhone (Safari)</h2>
-<ol><li>לוחצים למעלה על <strong>העתקת הטקסט</strong>.</li>
-<li>בדף הזה: כפתור השיתוף ← <strong>הוספת סימנייה</strong> ← שם: <code>kk</code> ← שמירה.</li>
-<li>כפתור הסימניות (הספר) ← <strong>עריכה</strong> ← <code>kk</code> ← מוחקים את הכתובת, מדביקים במקומה את הטקסט ← סיום.</li></ol>
-<p class="muted">אם נכנסים לקקסיה מהאפליקציה שעל מסך הבית: את הסימנייה מפעילים ב-Safari, אז צריך להתחבר לאתר גם ב-Safari (פעם אחת). האפליקציה שעל מסך הבית נשארת מחוברת.</p>
-
-<h2>Android (Chrome)</h2>
-<ol><li>לוחצים למעלה על <strong>העתקת הטקסט</strong>.</li>
-<li>בדף הזה: תפריט ⋮ ← הכוכב (☆), לשמירת סימנייה.</li>
-<li>תפריט ⋮ ← <strong>סימניות</strong> ← ⋮ ליד הסימנייה החדשה ← <strong>עריכה</strong> ← שם: <code>kk</code>, ובכתובת: מוחקים ומדביקים את הטקסט ← חזרה.</li></ol>
-<p class="muted">ב-Chrome ל-Android מפעילים את הסימנייה משורת הכתובת: כותבים <code>kk</code> ובוחרים אותה מההצעות. אם נכנסים לקקסיה מאפליקציה שעל מסך הבית, גם היא תתנתק (היא חולקת את ההתחברות עם Chrome). מתחברים מחדש כרגיל.</p>
-
-<h2>מחשב</h2>
-<p>גוררים את הכפתור הזה אל סרגל הסימניות (Ctrl+Shift+B מציג אותו): <a class="bm" href="${bm}" onclick="alert('גוררים אותי לסרגל הסימניות, ומפעילים אותי בתוך kakas.org');return false">kk</a></p>
-
-<h2>הפעלה</h2>
-<ol><li>נכנסים ל-<a href="https://kakas.org/">kakas.org</a> ומתחברים.</li>
-<li>מפעילים את <code>kk</code>:${howToRun}</li>
-<li>מאשרים. הדפדפן עובר לכאן, וההתחברות נשמרת.</li></ol>
-<p class="muted">הדפדפן הזה מתנתק מהאתר, וזה בכוונה: ההתחברות עוברת לשרת, וכל התחברות שייכת למקום אחד. מתחברים לאתר מחדש כרגיל, וזו התחברות נפרדת.</p>
-<p class="warn">כמו כל התחברות, הסימנייה מוסרת גישה לחשבון: מפעילים אותה רק כשהיא שולחת לשרת הזה (${escape(new URL(origin).host)}).</p>`;
+/** /pc: connecting a watch from a computer, start to end, for whoever the phone does not work for. */
+export function pcPage(origin: string, who: Browser | null): string {
+  const code = (n: number) => step(n, 'מקלידים את הקוד מהשעון', `<p>פותחים את Kakas בשעון. מופיע קוד בן 8 ספרות: מקלידים אותו ${who ? '' : 'בדף שנפתח אחרי האישור, או '}<a href="/w">כאן</a>, ולוחצים <strong>חיבור השעון</strong>.</p>
+<p class="muted">הקוד טוב ל-10 דקות, ואחר כך השעון מציג חדש. מהקישור שמגיע לטלפון אפשר להתעלם.</p>`);
+  return `<h1>חיבור השעון מהמחשב</h1>
+<p>ב-Chrome או Edge. בטלפון לא עושים כלום, רק ש-Garmin Connect יהיה מחובר לשעון.</p>
+${who ? `<p class="ok">הדפדפן הזה כבר מחובר (${nameOf(who)}) ✓ נשאר רק הקוד.</p>${code(1)}` : tutorial('pc', origin) + code(4)}
+<p class="muted">מחשב משותף? בסוף לוחצים "התנתקות בדפדפן הזה" ב<a href="/">דף החשבון</a>. השעון נשאר מחובר.</p>
+${who ? '' : tutorialNotes('pc', origin)}`;
 }
 
 export function consentPage(d: ConsentDescription, handle: string, who: Browser, switchUrl: string): string {
@@ -145,8 +194,9 @@ export function homePage(origin: string): string {
   return `<h1>הקקסיה בשעון וב-Claude</h1>
 <p>השרת הזה מציג את הקקסיה, לקריאה בלבד, בשעון Garmin וב-Claude.</p>
 <ul><li><a href="/signin?next=%2F">התחברות</a> (פעם אחת בכל דפדפן)</li>
-<li><a href="/help">הסימנייה <code>kk</code>: שמירה והפעלה</a></li>
+<li><a href="/pc">חיבור שעון מהמחשב</a></li>
 <li><a href="/w">חיבור שעון בהקלדת קוד</a></li>
+<li><a href="/help">איך מתחברים</a></li>
 <li><a href="/privacy">פרטיות</a></li></ul>
 <p class="muted">כתובת ה-connector ל-Claude: <code>${escape(origin)}/mcp</code></p>`;
 }

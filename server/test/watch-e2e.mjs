@@ -86,6 +86,32 @@ assert.equal((await get('?lite=1', token2)).status, 200);
 assert.equal((await get('?lite=1')).status, 200, 'both watches share the one session');
 console.log('second watch paired in one tap');
 
+// From a computer that has not signed in: /pc, the bookmark, and then straight to typing the code.
+const phone = new Map(jar);
+jar.clear();
+r = await browse('/pc');
+assert.equal(r.status, 200);
+const pc = await r.text();
+assert.match(pc, /javascript:/); assert.match(pc, /href="\/w"/);
+r = await form('/link', { t: `rt-pc-${Date.now()}` });
+assert.equal(r.headers.get('location'), '/w', 'the bookmark leads to the code');
+assert.match(await (await browse('/w')).text(), /name="pair" value=""/);
+const start3 = await (await post('/watch/pair/start', {})).json();
+r = await form('/w', { pair: start3.user_code.replace('-', '') });
+assert.match(await r.text(), /השעון חובר/);
+assert.equal((await post('/watch/pair/poll', { device_code: start3.device_code })).status, 200);
+const pcAgain = await (await browse('/pc')).text();
+assert.match(pcAgain, /כבר מחובר/); assert.doesNotMatch(pcAgain, /javascript:/);
+// Reading /pc in the middle of a watch's link keeps the way back to it.
+jar.clear();
+await browse('/w?pair=1234-5678');
+await browse('/pc');
+r = await form('/link', { t: `rt-pc2-${Date.now()}` });
+assert.equal(r.headers.get('location'), '/w?pair=1234-5678');
+jar.clear();
+for (const [k, v] of phone) jar.set(k, v);
+console.log('watch paired from a computer');
+
 assert.equal((await post('/watch/unpair', {}, { authorization: `Bearer ${token}` })).status, 200);
 assert.equal((await get()).status, 401, 'unpaired token stops working');
 assert.equal((await get('?lite=1', token2)).status, 200, 'the other watch keeps working');
