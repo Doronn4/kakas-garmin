@@ -1,7 +1,8 @@
 # Kakas
 
 Read-only access to kakas.org for Claude and for Garmin watches. User-facing docs are in Hebrew:
-[README.md](README.md), [server/README.md](server/README.md), [garmin/README.md](garmin/README.md).
+[README.md](README.md) (for the people who use the app), [server/README.md](server/README.md),
+[garmin/README.md](garmin/README.md), [docs/releasing.md](docs/releasing.md).
 
 - `server/`: a Cloudflare Worker (TypeScript). It is an MCP connector for Claude (OAuth, `/mcp`) and
   the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user; it never writes.
