@@ -16,7 +16,11 @@
 
 הנתונים מגיעים מהשרת `https://kakas-mcp.doronm.workers.dev` (אותו שרת של ה-connector ל-Claude), דרך אפליקציית Garmin Connect בטלפון. השעון שומר רק את טוקן הצימוד ואת הסיכום האחרון.
 
-![תצוגה מקדימה](preview.png)
+![המסכים, עם נתונים לדוגמה](preview-screens.png)
+
+חמשת העיצובים של מסך הבית:
+
+![חמשת העיצובים של מסך הבית](preview-styles.png)
 
 ## התקנה מהירה בכבל (Windows, בלי כלי פיתוח)
 
