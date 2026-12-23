@@ -83,8 +83,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     environment: release
+    # A release that waits for approval holds its group, so a check run needs one of its own.
     concurrency:
-      group: release
+      group: release-${{ inputs.mode || 'release' }}
       cancel-in-progress: false
     permissions:
       contents: write # the tags and the GitHub release
