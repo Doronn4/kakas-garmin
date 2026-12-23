@@ -30,7 +30,7 @@ module Alerts {
         if (!(sum instanceof Dictionary) || !today.equals(sum.get("day"))) {
             return null;
         }
-        var ev = Store.list(sum, "ev");
+        var ev = Store.events(sum);
         var now = Store.nowMinutes();
         var skip = Store.skipOn();
         var first = Store.firstReal(ev, skip);
@@ -95,7 +95,7 @@ module Alerts {
         var sum = Application.Storage.getValue("evs");   // the full summary may not fit here
         var today = Store.today();
         if (sum instanceof Dictionary && today.equals(sum.get("day"))) {
-            var ev = Store.list(sum, "ev");
+            var ev = Store.events(sum);
             var skip = Store.skipOn();
             if (lead > 0) {
                 var done = alerted(today);

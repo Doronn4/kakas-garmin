@@ -1,5 +1,5 @@
 // Kakas for Garmin: a glance with the event now or next and what is open, and a home screen
-// of three tiles (today, open items, messages), each opening its own scrolling screen.
+// (the event now or next, open items, messages), each part opening its own screen.
 // The data comes from the Kakas server (the Cloudflare Worker), which reads kakas.org as
 // the user; the watch only keeps its own pairing token and the last summary.
 import Toybox.Application;
@@ -13,6 +13,8 @@ import Toybox.WatchUi;
 
 (:background, :glance)
 class KakasApp extends Application.AppBase {
+    private var _view = null;   // the home screen, while the app is open
+
     function initialize() {
         AppBase.initialize();
     }
@@ -25,9 +27,10 @@ class KakasApp extends Application.AppBase {
 
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
     function getInitialView() as [Views] or [Views, InputDelegates] {
-        Store.takeInstalled();
+        Saved.takeInstalled();
         Alerts.scheduleNext();
         var view = new MainView();
+        _view = view;
         return [view, new MainDelegate(view)];
     }
 
@@ -42,10 +45,15 @@ class KakasApp extends Application.AppBase {
         return [new KakasService()];
     }
 
-    // The background already saved what it fetched; just redraw.
+    // The background already saved what it fetched: read it again and redraw what is open.
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
     function onBackgroundData(data as PersistableType) as Void {
-        WatchUi.requestUpdate();
+        if (_view != null) {
+            (_view as MainView).reload();
+        } else {
+            Store.drop();
+            WatchUi.requestUpdate();    // the glance
+        }
     }
 }
 
@@ -70,7 +78,8 @@ class KakasService extends System.ServiceDelegate {
             return;
         }
         var t = Store.token();
-        if (t == null || !Store.configured()) {
+        // Without the phone the request would only wait to fail: leave it to the next run.
+        if (t == null || !Store.configured() || !Store.online()) {
             Background.exit(null);
             return;
         }

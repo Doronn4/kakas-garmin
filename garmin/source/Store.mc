@@ -1,5 +1,6 @@
 // What the watch keeps: the server URL (a build-time property), the pairing token and the
-// last summary, plus the little clock helpers the glance and the page share.
+// last summary, plus the little clock helpers the glance and the page share. What only the app
+// uses is in Saved, since the glance loads all of this file and has little memory.
 import Toybox.Application;
 import Toybox.Background;
 import Toybox.Lang;
@@ -42,19 +43,6 @@ module Store {
         return p instanceof String && p.length() > 0 ? p : null;
     }
 
-    // The cable installer signs a watch in by writing a token into the app's settings file.
-    // Opening the app moves it to Storage, replacing any older pairing, and clears the
-    // setting so the token is not left where the USB cable can read it. Not from the
-    // background: it may not write settings.
-    function takeInstalled() as Void {
-        var p = Application.Properties.getValue("PairToken");
-        if (p instanceof String && p.length() > 0) {
-            Application.Storage.setValue("token", p);
-            forget(); // it may be another account's
-            Application.Properties.setValue("PairToken", "");
-        }
-    }
-
     function setToken(t as String?) as Void {
         if (t == null) {
             Application.Storage.deleteValue("token");
@@ -70,57 +58,32 @@ module Store {
     // (today only, no lists), and "gl" the little the glance shows. "evs" is the whole day's
     // events, since the lite summary has only those still to come.
     function forget() as Void {
+        drop();
         Application.Storage.deleteValue("sum");
         Application.Storage.deleteValue("lite");
         Application.Storage.deleteValue("gl");
         Application.Storage.deleteValue("evs");
     }
 
-    // The app's view: the full summary, updated by the background's lite one of the same day.
-    // A lite one from a later day replaces it, as a full one would.
-    function summary() as Dictionary? {
-        var s = Application.Storage.getValue("sum");
-        var l = Application.Storage.getValue("lite");
-        if (!(l instanceof Dictionary)) {
-            return s instanceof Dictionary ? s : null;
-        }
-        var a = Application.Storage.getValue("evs");
-        if (a instanceof Dictionary && sameDay(a, l)) {
-            l.put("ev", list(a, "ev"));
-        }
-        if (!(s instanceof Dictionary) || !sameDay(s, l)) {
-            return l;
-        }
-        // The locations are only in the full one.
-        var full = list(s, "ev");
-        var ev = list(l, "ev");
-        for (var i = 0; i < ev.size(); i++) {
-            var e = ev[i] as Array;
-            var j = find(full, e);
-            if (j >= 0 && e.size() > 3 && (full[j] as Array).size() > 3) {
-                e[3] = (full[j] as Array)[3];
-            }
-        }
-        var keys = l.keys();
-        for (var i = 0; i < keys.size(); i++) {
-            s.put(keys[i], l.get(keys[i]));
-        }
-        return s;
+    // The full summary (Saved.summary() reads it) and its events(), until drop().
+    var _sum = null;
+    var _ev = null;
+
+    function drop() as Void {
+        _sum = null;
+        _ev = null;
     }
 
     // What the glance reads: its own small copy. A watch that updated the app has none until
-    // the next fetch: until then it shows the full summary if there is memory for it, or
-    // "waiting for data".
+    // the next fetch: until then, "waiting for data". (Saved has the rest of the storage.)
     function glance() as Dictionary? {
         var g = Application.Storage.getValue("gl");
-        if (g instanceof Dictionary) {
-            return g;
-        }
-        return System.getSystemStats().freeMemory > 48000 ? summary() : null;
+        return g instanceof Dictionary ? g : null;
     }
 
     // A summary from the server. Neither save loads the full one: the background could not.
     function save(d as Dictionary, lite as Boolean) as Void {
+        drop();
         var ev = list(d, "ev");
         var all = [] as Array;
         for (var i = 0; i < ev.size(); i++) {
@@ -142,9 +105,9 @@ module Store {
         }
     }
 
-    // The glance's keys, and the next 12 events as [start, end, title], with the kind only for a
-    // break or a meal. The glance has about 4 KB for all of it on the older watches, and
-    // shows one line, so a title is cut to 32 characters. A lite summary lacks some
+    // The glance's keys, and the next ten events as [start, end, title], with the kind only for a
+    // break or a meal. The glance has about 4 KB for all of it on the older watches, so a title
+    // is cut to 32 characters (it has two short lines at most). A lite summary lacks some
     // counts (feedback, "mb"): those stay as the last full one had them that day.
     function glanceOf(d as Dictionary, prev as Dictionary?, all as Array) as Dictionary {
         var g = {} as Dictionary<String, Object>;
@@ -161,7 +124,7 @@ module Store {
         }
         var now = nowMinutes();
         var out = [] as Array;
-        for (var i = 0; i < all.size() && out.size() < 12; i++) {
+        for (var i = 0; i < all.size() && out.size() < 10; i++) {
             var e = all[i] as Array;
             if (!isOver(e, now)) {
                 var title = e[2] as String;
@@ -190,7 +153,8 @@ module Store {
             var f = i < fresh.size() ? fresh[i] as Array : null;
             while (j < old.size() && (f == null || minutes((old[j] as Array)[0]) <= minutes(f[0]))) {
                 var o = old[j] as Array;
-                if (isOver(o, now) && find(fresh, o) < 0) {
+                // The server counts one that ends after midnight as over, and leaves it out.
+                if ((isOver(o, now) || end(o) == 1440) && find(fresh, o) < 0) {
                     out.add(o);
                 }
                 j++;
@@ -211,6 +175,12 @@ module Store {
             }
         }
         return -1;
+    }
+
+    // Is there a way to the internet: the phone, or the watch's own (LTE)?
+    function online() as Boolean {
+        var ds = System.getDeviceSettings();
+        return ds.phoneConnected || (ds has :connectionAvailable && ds.connectionAvailable);
     }
 
     // From the glance, which has no memory for the day's events: only makes sure that a
@@ -285,6 +255,78 @@ module Store {
         return v instanceof Array ? v : [];
     }
 
+    // The day's events to show: all of them, or without the prayers if the user hid those (in
+    // the watch's menu). What is saved always has them, so turning it back is immediate.
+    function events(sum) as Array {
+        var kept = sum != null && sum == _sum;
+        if (kept && _ev != null) {
+            return _ev as Array;
+        }
+        var ev = list(sum, "ev");
+        if (prayersHidden()) {
+            ev = withoutPrayers(ev);
+        }
+        if (kept) {
+            _ev = ev;
+        }
+        return ev;
+    }
+
+    function withoutPrayers(ev as Array) as Array {
+        var out = [];
+        for (var i = 0; i < ev.size(); i++) {
+            if (!isPrayer(ev[i] as Array)) {
+                out.add(ev[i]);
+            }
+        }
+        return out;
+    }
+
+    function prayersHidden() as Boolean {
+        return Application.Storage.getValue("noPray") == true;
+    }
+
+    // The site does not mark prayers, so they are told by the title. When in doubt an event
+    // stays: a prayer shown is better than a lesson missed.
+    function isPrayer(e as Array) as Boolean {
+        if (!(e[2] instanceof String)) {
+            return false;
+        }
+        var t = e[2] as String;
+        if (t.find("תפיל") != null || t.find("שחרית") != null) {
+            // Not a meal with a prayer, a lesson about one, or what comes after one.
+            var keep = ["ארוח", "שיעור", "אחרי", "לאחר"];
+            for (var i = 0; i < keep.size(); i++) {
+                if (t.find(keep[i]) != null) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        // These have other meanings too (a moderator, Arabic), so they must be the whole title:
+        // "מנחה", "מנחה וערבית", "ערבית 19:30".
+        if (t.length() > 24) {
+            return false;
+        }
+        var chars = t.toCharArray();
+        var word = "";
+        var found = "";
+        for (var i = 0; i <= chars.size(); i++) {
+            var c = i < chars.size() ? chars[i].toNumber() : 0;
+            if (c >= 0x5D0 && c <= 0x5EA) {
+                word += chars[i];
+            } else if (word.length() > 0) {
+                if (!word.equals("מנחה") && !word.equals("ערבית") && !word.equals("וערבית") && !word.equals("מעריב") && !word.equals("ומעריב")) {
+                    return false;
+                }
+                found = found.length() == 0 ? word : "+";
+                word = "";
+            }
+        }
+        // "ערבית" alone before the afternoon is an Arabic lesson.
+        return found.length() > 0 && !(found.equals("ערבית") && minutes(e[0]) < 960);
+    }
+
     // Today's summary, but more than an hour old (the phone has not been reachable).
     function old(sum) as Boolean {
         if (sum == null || !today().equals(sum.get("day"))) {
@@ -294,7 +336,7 @@ module Store {
         return upd >= 0 && nowMinutes() - upd > 60;
     }
 
-    // The glance's two lines: the event now or next, and what is open.
+    // What the glance says when it has no event to show.
     function nextLine(sum) as String {
         if (!linked()) {
             return "פתחו כדי לחבר את הקקסיה";
@@ -302,48 +344,85 @@ module Store {
         if (sum == null) {
             return "ממתין לנתונים…";
         }
-        if (!today().equals(sum.get("day"))) {
-            return "ממתין לעדכון של היום…";
-        }
-        var now = nowMinutes();
-        var ev = list(sum, "ev");
-        // A break or a meal now gives way to the next real event, when skipping them is on.
-        var skip = skipOn();
-        var filling = null;
+        return today().equals(sum.get("day")) ? "אין עוד אירועים" : "ממתין לעדכון של היום…";
+    }
+
+    // The events to show first, as their places in `ev`: all that are on now, the first to end
+    // first (so what lasts all day comes last); if none is, the next one, with any that start
+    // at the same time. Empty if there are no more today. With "skip breaks" on, a break or a
+    // meal gives way to a real event, on now or later.
+    function current(ev as Array, now as Number) as Array<Number> {
+        var real = pick(ev, now, skipOn());
+        return real.size() > 0 ? real : pick(ev, now, false);
+    }
+
+    function pick(ev as Array, now as Number, skip as Boolean) as Array<Number> {
+        var on = [] as Array<Number>;
+        var next = [] as Array<Number>;
+        var first = 9999;
         for (var i = 0; i < ev.size(); i++) {
             var e = ev[i] as Array;
             var start = minutes(e[0]);
-            var end = minutes(e[1]);
-            var f = skip && filler(e);
-            if (start >= 0 && start <= now && now < end) {
-                if (!f) {
-                    return "עכשיו: " + e[2];
+            if (start < 0 || isOver(e, now) || (skip && filler(e))) {
+                continue;
+            }
+            if (start <= now) {
+                var at = on.size();
+                on.add(i);
+                while (at > 0 && endOf(ev[on[at - 1]] as Array) > endOf(e)) {
+                    on[at] = on[at - 1];
+                    at--;
                 }
-                if (filling == null) {
-                    filling = e;
-                }
-            } else if (start > now && !f) {
-                return e[0] + " " + e[2];
+                on[at] = i;
+            } else if (start < first) {
+                first = start;
+                next = [i] as Array<Number>;
+            } else if (start == first) {
+                next.add(i);
             }
         }
-        return filling != null ? "עכשיו: " + (filling as Array)[2] : "אין עוד אירועים";
+        return on.size() > 0 ? on : next;
     }
 
-    function countsLine(sum) as String {
-        if (sum == null || !linked()) {
-            return "";
+    // A length of time in minutes: "דקה", "38 דק׳", "שעה", "1:25 שע׳".
+    function span(n as Number) as String {
+        if (n == 1) {
+            return "דקה";
         }
-        if (old(sum)) {
-            return "לא עודכן מאז " + sum.get("upd");
+        var nb = (0xA0 as Number).toChar().toString();  // keeps the number with its unit
+        if (n < 60) {
+            return n + nb + "דק׳";
         }
-        return counts(sum);
+        return n == 60 ? "שעה" : (n / 60) + ":" + (n % 60).format("%02d") + nb + "שע׳";
+    }
+
+    function isNow(e as Array, now as Number) as Boolean {
+        var start = minutes(e[0]);
+        return start >= 0 && start <= now && !isOver(e, now);
+    }
+
+    // The minute an event ends, or -1 if it does not say. One that ends at midnight or after it
+    // ("22:00" to "00:00") lasts to the end of the day.
+    function end(e as Array) as Number {
+        var start = minutes(e[0]);
+        var m = minutes(e[1]);
+        return m < 0 || m == start ? -1 : (m < start ? 1440 : m);
+    }
+
+    // The same, or an hour after its start if it does not say.
+    function endOf(e as Array) as Number {
+        var m = end(e);
+        return m >= 0 ? m : minutes(e[0]) + 60;
     }
 
     // An event is over at its end, or an hour after its start if it has no end.
     function isOver(e as Array, now as Number) as Boolean {
-        var start = minutes(e[0]);
-        var end = minutes(e[1]);
-        return (end >= 0 && end <= now) || (end < 0 && start >= 0 && start + 60 <= now);
+        return (minutes(e[0]) >= 0 || minutes(e[1]) >= 0) && endOf(e) <= now;
+    }
+
+    // All that is open, in one number.
+    function total(sum) as Number {
+        return num(sum, "inq") + num(sum, "lt") + num(sum, "dt") + num(sum, "mb") + num(sum, "pl") + num(sum, "fm");
     }
 
     // How much is open: "פניות 1 · סקרים 3", or "אין משהו פתוח".

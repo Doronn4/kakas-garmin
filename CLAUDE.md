@@ -8,8 +8,9 @@ Read-only access to kakas.org for Claude and for Garmin watches. User-facing doc
 - `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 245 Music, 265, 265S,
   645 Music, 745, 945 and 965,
   the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
-  (the event now or next, and what is open), a home screen of three tiles (today, open items, messages),
-  and a scrolling screen for each tile.
+  (the event now or next, and what is open), a home screen (the event now or next, open items and
+  messages, in five styles to pick from), the day's schedule as a native menu, and a scrolling
+  screen for the other two.
 
 Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 `garmin/resources/settings/properties.xml`; keep it there).
@@ -166,7 +167,7 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 - Simulator: start `<sdk>/bin/simulator.exe`, then run `monkeydo bin/kakas.prg fr965`. Use the same
   `.prg` path and device id for the other watches.
 - In the simulator, Ctrl+M shows memory use. The glance limit is 64 KB, and it currently uses about
-  11 KB.
+  18 KB (23.5 of 28 on the 240 px watches).
 - `System.println` from the app did not show in monkeydo's output, but the background service's does
   (redirect monkeydo's stdout to a file). Otherwise, draw on the screen.
 - Install on a watch: connect it by USB and copy the `.prg` to `Internal Storage\GARMIN\Apps`. The
@@ -183,7 +184,7 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   pairing (`/watch/pair/start`, opens the `/w?pair=` link in the PC's browser, polls
   `/watch/pair/poll`), then writes the token into the app's settings file,
   `GARMIN\Apps\SETTINGS\KAKAS.SET` (named after `kakas.prg`), as the hidden property `PairToken`.
-  `Store.token()` falls back to it, and `Store.takeInstalled()` moves it to Storage and clears it
+  `Store.token()` falls back to it, and `Saved.takeInstalled()` moves it to Storage and clears it
   when the app opens (the background may not write settings). `Settings-Bytes` in `install.ps1`
   writes the `.SET` format; it matches the simulator's own file byte for byte. `-NoSignIn` skips
   it, `-SignInOnly` (`signin.cmd`) writes only the settings file, `-NoBrowser` prints the link.
@@ -238,18 +239,47 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   plain 15-minute `Duration` as before. It reads the day's events from `evs`, not
   the full summary, and its text has no Hebrew, since the wake prompt is built-in UI. The settings
   (`sAlert`, `sSkip`, `sBrief` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
-- `Timeline.mc`: the day as coloured blocks on an hour scale, from the menu's "ציר זמן".
+- `Timeline.mc`: the day on an hour scale, from the menu's "ציר זמן": dark cards with a stripe in the
+  kind's colour, side by side when events overlap. Short events make the whole scale taller, so
+  that their name fits (`build()`). A card's text is wrapped once, when it is first drawn, and
+  stays on the screen while the card's top scrolls off. It scrolls like `SectionView`. A tap opens
+  an event in full; a swipe to the side changes the day (a new view, so the firmware slides it). The
+  same swipe also comes as `onSwipe` or BACK, which `justTurned()` drops. Yesterday's data is
+  shown with its date.
+- `Saved.mc` (the app only): putting the full summary together, taking the installer's token.
+  `keep()` takes a fetched summary and writes it to Storage only if it has news or what is there
+  is 20 minutes old: writing is slow enough to feel in a scroll.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
-  glance's texts (`nextLine`, `countsLine`, `counts`, `isOver`, `old`).
-- `Glance.mc`: two right-aligned lines. The right edge comes from the round screen's geometry and
-  the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`).
+  texts they share (`nextLine`, `counts`, `total`, `span`, `isOver`, `old`). `current()`
+  picks the events to show first, for the glance, the home screen and the schedule alike: all that are
+  on now (events can overlap), the first to end first; else the next, with any that start with it. With
+  "skip breaks" on (`sSkip`), a break or a meal gives way to a real event.
+  Every screen reads the day's events through `events()`, which leaves out prayers if the user hid
+  them in the watch's menu (Storage `noPray`, off by default). The site has no field for them, so
+  `isPrayer()` goes by the title, and keeps an event when in doubt.
+  `Saved.summary()` and `events()` are kept in memory until `drop()`: reading Storage on every draw made
+  scrolling slow. Whatever saves a summary must call `drop()`.
+- `Glance.mc`: the name of the event on now (bold) and how long is left, with a bar; or the next one;
+  or two at once (`two()` if both names fit, else the second as `+ name`). It redraws when the minute
+  changes and when the background brings data. The right edge comes from the round screen's geometry and
+  the glance's position on it, per device (in `right()`, taken from each device's `simulator.json`; the 240 px watches' in `GlanceSmall.mc`).
   A new device needs its numbers added there.
 - `MainView.mc`: pairing (it sends the `/w?pair=` link to the phone with
   `Communications.openWebPage`; a tap or START sends it again), network calls (summary, pairing,
-  unpairing), the home tiles, the `Ui` module (colours, fonts, drawn icons, badges), and
-  `HebMenu` (the refresh and disconnect menu).
-- `SectionView.mc`: one section as cards in a scrolling column (events with time chips, open items
-  with count chips, messages that a tap opens in full).
+  unpairing), when to fetch (see Bluetooth below), the `Ui` module (colours, fonts, drawn icons, badges), and
+  `HebMenu` (the menu: refresh, the home screen's style, the timeline, settings, disconnect).
+- `HomeView.mc`: draws the home screen in one of five styles (`RING`, `LIST`, `DIAL`, `BLOCKS`,
+  `CARDS`; Storage `style`), and says what is at a tap (`at()`). Laid out for 416 px. The default is
+  `RING`, and `CARDS` on the rectangle and on the watches with few colours. Every style must show:
+  one event on now, two at once, more ("+1"), the next one, two starting together, none, a long
+  name, and a note in the clock's place.
+- `ScheduleView.mc`: today's events as a `CustomMenu`, so the firmware scrolls and snaps it like
+  the watch's own menus. An item's `dc` reaches the screen's right edge but not its left one.
+  The Venu and vívoactive ignore the menu's `:focus` and open at the top, so there what is over
+  goes to the end of the list. The menu redraws its items on every scroll step, so `EventItem`
+  works out its lines once a minute (`layout()`) and `draw()` only draws them.
+- `SectionView.mc`: cards in a scrolling column (one event in full, open items with count chips,
+  messages that a tap opens in full). It follows the finger (`drag()`) and glides (`step()`).
 - `Rtl.mc`: Hebrew line wrapping (read the next section first).
 
 ### Hebrew and right-to-left text
@@ -268,20 +298,45 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 
 The fonts are Heebo bitmap fonts (`resources/fonts/heb_{g,s,l,xl}`), made with
 `tools/make_font.py`. The TTF is `Heebo[wght].ttf` from github.com/google/fonts (ofl/heebo), and it
-is not in the repo. The glance font `heb_g` (28 px) is built with `full`, so English shows too. The
-font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
+is not in the repo. The glance font `heb_g` (28 px) is built with `full`, so English shows too, and so is
+`heb_gb` (30 px, weight 700), the event's name there. Both
+must stay glance-scoped (`scope="glance"` in `fonts.xml`).
+
+`num` is digits and a colon only, for the ring style's big number (`make_font.py ... digits 700`).
+
+The PNGs must be opaque, white on black: the resource compiler reads a pixel's brightness, not its
+alpha. With white pixels and the shape in the alpha channel, `antialias="true"` did nothing and the
+text was jagged. The ones in `resources-small/` are still like that, on purpose (not antialiased).
+Shapes are smooth only after `Ui.smooth(dc)`, which every draw must call.
+
+### Bluetooth: never wait for it
+
+Requests go through the phone, which comes and goes. The screens always draw what is saved, and
+`MainView.tick()` (every 3 seconds) does the rest: it drops a request with no answer after 40
+seconds (`STUCK`), tries a failed one again after 15, 30, 60... seconds up to 5 minutes, fetches
+again after 5 minutes (`FRESH`), and right away when the phone is back. No request is sent without
+a phone (`Store.online()`), in the background either. A fetch the user did not ask for fails
+quietly. `Ui.version` goes up only when a summary has news (`same()`), so an open message stays
+open. A summary too large for the watch is asked for again with `lite=1`. To check: the
+simulator's Settings > Connection Type > BLE, and a mock server that never answers.
 
 ### Pitfalls found so far
 
+- **Events that end at midnight or later** ("22:00" to "00:00"): use `Store.end()` or `endOf()`,
+  never `minutes(e[1])`, or they count as over all day. The server's `isOver()` has the same rule.
+- **Timers:** some watches allow only three at once. `MainView`'s clock always runs, and redraws the
+  other screens when the minute changes, so they need none of their own but for a glide.
 - **Taps vs START:** a `BehaviorDelegate` sends a tap to `onSelect` before `onTap`. The delegates
   return `false` from `onSelect`, so taps reach `onTap` and START reaches `onKey(KEY_ENTER)`.
+- **`System.getDeviceSettings()`** builds a large object: not in anything drawn often. `Ui.rect`,
+  `Ui.width` and `Ui.height` have the screen's.
 - **Watchdog:** the Venu 2 is slower, and building a screen can trip the watchdog ("Code Executed
   Too Long"). Keep per-character work small, and use `Rtl.split(..., max)` to stop once enough
   lines are wrapped.
 - **Screen sizes:** lay things out for 454 px and scale by `screen / 454` (416 px: the Venu 2
   and FR 265; 390 px: the vívoactive 5 and 6, FR 70, 165, 170; 360 px: the Venu 2S and FR 265S).
   The Venu Sq 2 is a 320x360 rectangle: check `screenShape` wherever the round edge is kept
-  clear (the home tiles, the section's card width, the glance's right edge).
+  clear (the home screen's `room()`, the section's card width, the glance's right edge).
 - **The older Forerunners** (245 Music, 645 Music, 745, 945, 945 LTE: 240 px, Connect IQ 3.2
   and 3.3, hence `minApiLevel` 3.2.0):
   - Fonts: half-size ones in `resources-small/` (`monkey.jungle` adds it for them). Section
@@ -292,9 +347,9 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
   - The 645 Music has no glances: it is an old-style widget, which opens on the home screen.
   - Memory: the glance and the background have 32 KB and 64 KB. Neither loads the full summary:
     the background saves its lite one as `lite`, both saves write the glance's small copy `gl`,
-    and `Store.summary()` merges `lite` into `sum` for the app.
+    and `Saved.summary()` merges `lite` into `sum` for the app.
     `evs` is the whole day's events, for the app and `Alerts`; `gl` has only the
-    next 12, trimmed: the 745's glance has about 4 KB left for data.
+    next 10, trimmed: the 745's glance has about 4 KB left for data.
   - No touchscreen: START opens a cut message (`SectionView.press()`).
   - The 245 and 55 have only 64 KB for the whole app: the code and fonts alone take 54 KB, so
     they are not supported yet. The Forerunner 45 runs no apps.
@@ -305,7 +360,14 @@ font must stay glance-scoped (`scope="glance"` in `fonts.xml`).
   (`resources-venu2/`), the vívoactive 5 56x56 (`resources-vivoactive5/`). The others share
   `resources-icon<size>/` (40, 54, 60, 61), each listed in `monkey.jungle`. The size is `launcherIcon` in the
   device's `compiler.json`.
-- **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`.
+  All are made from `tools/logo.png` with `tools/make_icon.py`, on a circle: round screens cut a
+  square's corners off in the glance list, and the Venu draws a ring around it.
+- **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`. On the 240 px
+  watches a busy day ran out of it, so `Store.glanceOf()` keeps ten events at most, none that is
+  over, with short names, and they have a small glance of their own (`GlanceSmall.mc`, `(:fewcolor)`). The
+  background's code (`Alerts`, `KakasService`) counts too: these watches load it with the glance. Test changes there with
+  16 events and long names. Several simulators at once sometimes stop repainting their window: look
+  for the draws in the log, not only at the picture.
 
 ### Adding a device
 

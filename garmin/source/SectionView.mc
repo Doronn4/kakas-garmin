@@ -1,20 +1,24 @@
-// One section of the summary, as cards in a scrolling column: 0 today's events (a time
-// chip each, the one on now in green), 1 what is open (a card per kind with its count),
-// 2 recent messages (three lines each; a tap opens one in full).
+// Cards in a scrolling column: 0 one event in full (from the schedule, ScheduleView), 1 what
+// is open (a card per kind with its count), 2 recent messages (three lines each; a tap opens
+// one in full).
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 class SectionView extends WatchUi.View {
     // Sizes below are for the text font of the big watches (HebS, 45 px high) and scale with
     // the one in use (the 240 px watches have a smaller one): see px().
-    private const TIME_W = 96;   // the chip column at the right of a card, for a time
-    private const COUNT_W = 58;  // and for a count
+    private const COUNT_W = 58;  // the chip column at the right of a card, for a count
     private var _fh = 45;        // the text font's height
     private var _lh = 59;        // the title font's
 
     private var _sec as Number;
+    private var _event;          // the event of section 0
+    private var _day = null;     // its day, if that is not the summary's: the title
+    private var _today = false;  // and if that day is today
+    private var _minute = -1;    // the one its time left is from
     private var _column = 300;   // card width, centred on the round screen (454 px)
     private var _pad = 14;       // text inset inside a card
     // Rows: [text in display order, font, colour, justification, height, inset from the
@@ -25,28 +29,106 @@ class SectionView extends WatchUi.View {
     private var _open = {};      // messages opened in full, by index
     private var _ver = -1;
     private var _height = 0;
+    private var _tops as Array<Number> = [] as Array<Number>;    // each row's top in the column, and the end
     private var _offset = 0;
+    private var _goal = 0;       // where a scroll is on its way to
+    private var _glide = null;   // the timer that takes it there
+    private var _dragY = 0;      // the finger's last place, when it was there, and its speed
+    private var _dragAt = 0;
+    private var _speed = 0.0;    // pixels a millisecond
     private var _top = 56;       // drawn only inside this band, which the round screen
     private var _bottom = 398;   // shows whole at the column's width
 
-    function initialize(sec as Number) {
+    function initialize(sec as Number, event as Array?) {
         View.initialize();
         _sec = sec;
-        var ds = System.getDeviceSettings();
-        var sw = ds.screenWidth;
+        _event = event;
+        var sw = Ui.width;
         // A rectangle (the Venu Sq 2) is as wide at the top as in the middle: the cards can
         // take all of it but the margins and the scroll arc.
-        _column = ds.screenShape == System.SCREEN_SHAPE_RECTANGLE ? sw * 17 / 20 : sw * 300 / 454;
+        _column = Ui.rect ? sw * 17 / 20 : sw * 300 / 454;
         _pad = sw * 14 / 454;
+    }
+
+    // Section 0 for an event of another day (the timeline's).
+    function ofDay(name as String, today as Boolean) as Void {
+        _day = name;
+        _today = today;
     }
 
     // ---------- input ----------
 
+    // A page up or down, from a button or a swipe. A swipe that already moved the column with
+    // the finger (drag) glided on when it was let go: that is all of it.
     function scroll(dir as Number) as Void {
-        var band = _bottom - _top;
-        _offset += dir * band * 2 / 3;
-        clamp();
+        if (_dragAt > 0 && System.getTimer() - _dragAt < 600) {
+            return;
+        }
+        glideTo((_glide != null ? _goal : _offset) + dir * (_bottom - _top) * 2 / 3);
+    }
+
+    private function glideTo(to as Number) as Void {
+        var max = _height - (_bottom - _top);
+        _goal = to > max ? max : to;
+        if (_goal < 0) {
+            _goal = 0;
+        }
+        if (!Palette.SMOOTH) {      // the older watches redraw too slowly for it
+            _offset = _goal;
+            WatchUi.requestUpdate();
+        } else if (_glide == null && _goal != _offset) {
+            _glide = new Timer.Timer();
+            (_glide as Timer.Timer).start(method(:step), 50, true);
+            step();
+        }
+    }
+
+    // Public for the timer: most of the way first, then slower.
+    function step() as Void {
+        var d = _goal - _offset;
+        if (d.abs() < 4) {
+            _offset = _goal;
+            still();
+        } else {
+            _offset += d * 2 / 5 + (d > 0 ? 1 : -1);
+        }
         WatchUi.requestUpdate();
+    }
+
+    private function still() as Void {
+        if (_glide != null) {
+            (_glide as Timer.Timer).stop();
+            _glide = null;
+        }
+    }
+
+    function onHide() as Void {
+        still();
+    }
+
+    // The column follows the finger, and glides on when it is let go.
+    function drag(start as Boolean, stop as Boolean, y as Number) as Void {
+        var now = System.getTimer();
+        if (start) {
+            still();
+            _speed = 0.0;
+        } else {
+            var d = _dragY - y;
+            var ms = now - _dragAt;
+            if (d != 0) {
+                _speed = d.toFloat() / (ms > 10 ? ms : 10);
+                _offset += d;
+                clamp();
+                WatchUi.requestUpdate();
+            } else if (ms > 80) {
+                _speed = 0.0;       // it rested before it was let go
+            }
+            if (stop && _speed.abs() > 0.15) {
+                glideTo(_offset + (_speed * 260).toNumber());
+            }
+        }
+        _dragY = y;
+        _dragAt = now;
     }
 
     private function clamp() as Void {
@@ -66,14 +148,11 @@ class SectionView extends WatchUi.View {
         }
         var at = y - _top + _offset;
         var row = -1;
-        var top = 0;
         for (var i = 0; i < _rows.size(); i++) {
-            var h = ((_rows as Array)[i] as Array)[4] as Number;
-            if (at >= top && at < top + h) {
+            if (at >= _tops[i] && at < _tops[i + 1]) {
                 row = i;
                 break;
             }
-            top += h;
         }
         for (var i = 0; i < _hits.size(); i++) {
             var hit = (_hits as Array)[i] as Array;
@@ -91,10 +170,7 @@ class SectionView extends WatchUi.View {
         if (_rows == null || _hits.size() == 0) {
             return false;
         }
-        var tops = [0] as Array<Number>;
-        for (var i = 0; i < _rows.size(); i++) {
-            tops.add(tops[i] + (((_rows as Array)[i] as Array)[4] as Number));
-        }
+        var tops = _tops;
         var band = _bottom - _top;
         for (var i = 0; i < _hits.size(); i++) {
             var hit = (_hits as Array)[i] as Array;
@@ -121,11 +197,14 @@ class SectionView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         var size = dc.getHeight();
         _top = size * 56 / 454;
-        _bottom = System.getDeviceSettings().screenShape == System.SCREEN_SHAPE_RECTANGLE
+        _bottom = Ui.rect
             ? size - size * 16 / 454 : size - _top;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        if (_rows == null || _ver != Ui.version) {
+        Ui.smooth(dc);
+        var minute = Store.nowMinutes();
+        if (_rows == null || _ver != Ui.version || (_sec == 0 && minute != _minute)) {
+            _minute = minute;
             if (_ver != Ui.version) {
                 _open = {};
             }
@@ -139,16 +218,12 @@ class SectionView extends WatchUi.View {
         var right = cx + _column / 2 - _pad;
         dc.setClip(0, _top, w, _bottom - _top);
 
-        // Row tops, then the cards behind the rows.
-        var ys = new [_rows.size() + 1] as Array<Number>;
-        ys[0] = _top - _offset;
-        for (var i = 0; i < _rows.size(); i++) {
-            ys[i + 1] = ys[i] + (((_rows as Array)[i] as Array)[4] as Number);
-        }
+        // The cards, then the rows over them; only what is on the screen.
+        var from = _top - _offset;
         for (var i = 0; i < _cards.size(); i++) {
             var c = (_cards as Array)[i] as Array;
-            var a = ys[c[0] as Number];
-            var b = ys[c[1] as Number];
+            var a = from + _tops[c[0] as Number];
+            var b = from + _tops[c[1] as Number];
             if (b > _top && a < _bottom) {
                 dc.setColor(c[2] as Number, Graphics.COLOR_TRANSPARENT);
                 dc.fillRoundedRectangle(x0, a, _column, b - a, px(18));
@@ -160,18 +235,21 @@ class SectionView extends WatchUi.View {
             }
         }
         for (var i = 0; i < _rows.size(); i++) {
+            var y = from + _tops[i];
+            if (y >= _bottom) {
+                break;
+            }
             var r = (_rows as Array)[i] as Array;
-            var y = ys[i];
             var h = r[4] as Number;
-            if (y + h <= _top || y >= _bottom || (r[0] as String).length() == 0) {
+            if (y + h <= _top || (r[0] as String).length() == 0) {
                 continue;
             }
             var mid = y + h / 2;
             if (r[6] != null) {
-                // The chip: a time or a count, on a rounded pill at the card's right.
+                // The chip: a count, on a rounded pill at the card's right.
                 var cw = dc.getTextWidthInPixels(r[6] as String, Ui.fs) + px(20);
-                if (cw > px(TIME_W - 8)) {
-                    cw = px(TIME_W - 8);
+                if (cw > px(88)) {
+                    cw = px(88);
                 }
                 dc.setColor(r[7] as Number, Graphics.COLOR_TRANSPARENT);
                 dc.fillRoundedRectangle(right - cw, mid - px(17), cw, px(34), px(17));
@@ -219,18 +297,14 @@ class SectionView extends WatchUi.View {
         _hits = [];
         _fh = dc.getFontHeight(Ui.fs);
         _lh = dc.getFontHeight(Ui.fl);
-        var sum = Store.summary();
-        var titles = ["היום", "לטיפול", "הודעות"];
-        var title = titles[_sec] as String;
-        if (_sec == 0 && sum != null && !Store.today().equals(sum.get("day"))) {
-            title = "לו\"ז (לא עדכני)";
-        }
-        add(dc, title, Ui.fl, Ui.ACCENT, Graphics.TEXT_JUSTIFY_CENTER, 0);
+        var sum = Saved.summary();
+        var titles = ["אירוע", "לטיפול", "הודעות"];
+        add(dc, _day != null ? _day as String : titles[_sec] as String, Ui.fl, Ui.ACCENT, Graphics.TEXT_JUSTIFY_CENTER, 0);
         space(8);
-        if (sum != null) {
-            if (_sec == 0) {
-                today(dc, sum);
-            } else if (_sec == 1) {
+        if (_sec == 0) {
+            event(dc, _event as Array);
+        } else if (sum != null) {
+            if (_sec == 1) {
                 open(dc, sum);
             } else {
                 messages(dc, sum);
@@ -238,69 +312,48 @@ class SectionView extends WatchUi.View {
         }
         space(40);
         _height = 0;
+        _tops = [0] as Array<Number>;
         for (var i = 0; i < _rows.size(); i++) {
             _height += ((_rows as Array)[i] as Array)[4] as Number;
+            _tops.add(_height);
         }
     }
 
-    private function today(dc as Dc, sum as Dictionary) as Void {
-        var ev = Store.list(sum, "ev");
-        var live = Store.today().equals(sum.get("day"));
-        if (ev.size() == 0) {
-            add(dc, "אין אירועים היום", Ui.fs, Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_CENTER, 0);
-            return;
-        }
+    // The whole name, the times, how long is left (or until it starts) and the place.
+    private function event(dc as Dc, e as Array) as Void {
         var now = Store.nowMinutes();
-        // What is over folds into one line: the screen opens on now and next.
-        var done = 0;
-        if (live) {
-            for (var i = 0; i < ev.size(); i++) {
-                if (Store.isOver(ev[i] as Array, now)) {
-                    done++;
-                }
+        var live = _day != null ? _today : Ui.live();
+        var on = live && Store.isNow(e, now);
+        var right = Graphics.TEXT_JUSTIFY_RIGHT;
+        var first = _rows.size();
+        space(10);
+        add(dc, e[2] as String, large(dc, e[2] as String) ? Ui.fl : Ui.fs, Graphics.COLOR_WHITE, right, 0);
+        var times = Schedule.times(e);
+        if (times.length() > 0) {
+            add(dc, times, Ui.fs, Graphics.COLOR_LT_GRAY, right, 0);
+        }
+        var left = !live ? "" : (Store.isOver(e, now) ? "הסתיים" : Schedule.left(e, now));
+        if (left.length() > 0) {
+            add(dc, left, Ui.fs, on ? Ui.NOW : Ui.ACCENT, right, 0);
+        }
+        var place = Schedule.place(e);
+        if (place.length() > 0) {
+            add(dc, place, Ui.fs, Graphics.COLOR_LT_GRAY, right, 0);
+        }
+        space(10);
+        _cards.add([first, _rows.size(), on ? Palette.CARD_NOW : Palette.CARD, e.size() > 4 ? Ui.kindColor(e) : null]);
+    }
+
+    // Does a name fit in the large font: on three lines at most, and no word cut?
+    private function large(dc as Dc, name as String) as Boolean {
+        var wide = _column - 2 * _pad;
+        var words = Rtl.words(name);
+        for (var i = 0; i < words.size(); i++) {
+            if (dc.getTextWidthInPixels(words[i], Ui.fl) > wide) {
+                return false;
             }
         }
-        if (done > 0) {
-            var text = done == ev.size() ? "כל האירועים הסתיימו" : (done == 1 ? "אירוע אחד הסתיים" : "הסתיימו " + done + " אירועים");
-            add(dc, text, Ui.fs, Graphics.COLOR_DK_GRAY, Graphics.TEXT_JUSTIFY_CENTER, 0);
-            space(8);
-        }
-        var wide = _column - 2 * _pad - px(TIME_W);
-        for (var i = 0; i < ev.size(); i++) {
-            var e = ev[i] as Array;
-            if (live && Store.isOver(e, now)) {
-                continue;
-            }
-            var start = Store.minutes(e[0]);
-            var end = Store.minutes(e[1]);
-            var isNow = live && start >= 0 && start <= now && (end < 0 || now < end);
-            var first = _rows.size();
-            space(10);
-            var lines = Rtl.wrap(dc, e[2] as String, Ui.fs, wide);
-            for (var j = 0; j < lines.size(); j++) {
-                _rows.add([lines[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, px(38), px(TIME_W),
-                    j == 0 ? e[0] : null, isNow ? Ui.NOW : Palette.CHIP, isNow ? Graphics.COLOR_BLACK : Graphics.COLOR_WHITE]);
-            }
-            // A no-break space (U+00A0) keeps "עד" with its time.
-            var nb = (0xA0 as Number).toChar().toString();
-            var more = (e[1] as String).length() > 0 ? "עד" + nb + e[1] : "";
-            if (isNow) {
-                more = more.length() > 0 ? "עכשיו " + more : "עכשיו";
-            }
-            if (e.size() > 3 && e[3] instanceof String && (e[3] as String).length() > 0) {
-                more += (more.length() > 0 ? " · " : "") + e[3];
-            }
-            // Under the title, across the whole card (only the title's first line has a chip).
-            if (more.length() > 0) {
-                var sub = Rtl.wrap(dc, more, Ui.fs, _column - 2 * _pad);
-                for (var j = 0; j < sub.size(); j++) {
-                    _rows.add([sub[j], Ui.fs, isNow ? Ui.NOW : Graphics.COLOR_LT_GRAY, Graphics.TEXT_JUSTIFY_RIGHT, px(34), 0, null, 0, 0]);
-                }
-            }
-            space(10);
-            _cards.add([first, _rows.size(), isNow ? Palette.CARD_NOW : Palette.CARD, e.size() > 4 ? Ui.kindColor(e) : null]);
-            space(10);
-        }
+        return Rtl.split(dc, name, Ui.fl, wide, 4).size() <= 3;
     }
 
     private function open(dc as Dc, sum as Dictionary) as Void {
@@ -326,7 +379,7 @@ class SectionView extends WatchUi.View {
             var head = Rtl.wrap(dc, kd[0] as String, Ui.fs, wide - px(COUNT_W));
             for (var j = 0; j < head.size(); j++) {
                 _rows.add([head[j], Ui.fs, Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_RIGHT, px(40), px(COUNT_W),
-                    j == 0 ? n.toString() : null, Ui.ACCENT, Graphics.COLOR_BLACK]);
+                    j == 0 ? (n > 99 ? "99" : n.toString()) : null, Ui.ACCENT, Graphics.COLOR_BLACK]);
             }
             if (kd[2] != null) {
                 var items = Store.list(sum, kd[2] as String);
@@ -421,11 +474,13 @@ class SectionView extends WatchUi.View {
 class SectionDelegate extends WatchUi.BehaviorDelegate {
     private var _view as SectionView;
     private var _main as MainView;
+    private var _depth as Number;    // screens over the home screen, this one included
 
-    function initialize(view as SectionView, main as MainView) {
+    function initialize(view as SectionView, main as MainView, depth as Number) {
         BehaviorDelegate.initialize();
         _view = view;
         _main = main;
+        _depth = depth;
     }
 
     function onNextPage() as Boolean {
@@ -435,6 +490,14 @@ class SectionDelegate extends WatchUi.BehaviorDelegate {
 
     function onPreviousPage() as Boolean {
         _view.scroll(-1);
+        return true;
+    }
+
+    // Connect IQ 3.3 and up; the older watches have no touchscreen anyway.
+    (:fullcolor)
+    function onDrag(evt as WatchUi.DragEvent) as Boolean {
+        var t = evt.getType();
+        _view.drag(t == WatchUi.DRAG_TYPE_START, t == WatchUi.DRAG_TYPE_STOP, evt.getCoordinates()[1]);
         return true;
     }
 
@@ -459,7 +522,7 @@ class SectionDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onMenu() as Boolean {
-        HebMenu.settings(_main, 1);
+        HebMenu.settings(_main, _depth);
         return true;
     }
 }

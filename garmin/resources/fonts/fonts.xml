@@ -2,7 +2,11 @@
     <!-- Heebo (SIL Open Font License), made by tools/make_font.py: Hebrew, ASCII and a few symbols. -->
     <!-- The glance's (HebG): a little smaller; same characters, so English in an event title shows. -->
     <font id="HebG" filename="heb_g.fnt" antialias="true" scope="glance"/>
+    <!-- The event's name in the glance, bold. Not used on the 240 px watches (Glance.mc). -->
+    <font id="HebGB" filename="heb_gb.fnt" antialias="true" scope="glance"/>
     <font id="HebS" filename="heb_s.fnt" antialias="true"/>
     <font id="HebL" filename="heb_l.fnt" antialias="true"/>
     <font id="HebXL" filename="heb_xl.fnt" antialias="true"/>
+    <!-- Digits and a colon only: the ring style's big number (HomeView.mc). -->
+    <font id="Num" filename="num.fnt" antialias="true"/>
 </fonts>

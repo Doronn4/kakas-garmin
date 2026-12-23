@@ -7,4 +7,5 @@
     <font id="HebS" filename="heb_s.fnt" antialias="false"/>
     <font id="HebL" filename="heb_l.fnt" antialias="false"/>
     <font id="HebXL" filename="heb_xl.fnt" antialias="false"/>
+    <font id="Num" filename="num.fnt" antialias="false"/>
 </fonts>

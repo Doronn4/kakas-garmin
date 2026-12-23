@@ -20,7 +20,7 @@ TOP, BOTTOM = 56, 398
 
 class Font:
     def __init__(self, name):
-        self.img = Image.open(f'{FONTS}/{name}.png').convert('RGBA')
+        self.img = Image.open(f'{FONTS}/{name}.png').convert('L')
         self.chars = {}
         for line in open(f'{FONTS}/{name}.fnt', encoding='utf-8'):
             if line.startswith('common '):
@@ -44,7 +44,7 @@ class Font:
             if g['width'] and g['height']:
                 glyph = self.img.crop((g['x'], g['y'], g['x'] + g['width'], g['y'] + g['height']))
                 tint = Image.new('RGBA', glyph.size, color + (255,))
-                tint.putalpha(glyph.getchannel('A'))
+                tint.putalpha(glyph)
                 canvas.alpha_composite(tint, (x + g['xoffset'], top + g['yoffset']))
             x += g['xadvance']
 
