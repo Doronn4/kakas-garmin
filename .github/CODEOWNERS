@@ -1,2 +1,3 @@
 # Every change to main needs an approval from the owner (the "Protect main" rule asks for it).
+# That approval is also the release's: what is merged goes live by itself (workflows/release.yml).
 * @Doronn4

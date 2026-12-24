@@ -1,6 +1,6 @@
 # Releases what is on main and not live yet: the server, the public watch app, and the description
-# and images of its store listing. It waits for the owner's approval first (the "release"
-# environment, which also holds the secrets).
+# and images of its store listing. Merging to main is the approval (see CODEOWNERS): nothing asks
+# again. The secrets are in the "release" environment, which only main can use.
 # See docs/releasing.md.
 name: Release
 
@@ -27,9 +27,6 @@ jobs:
     name: What is new
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write # to cancel older releases that still wait for approval
     outputs:
       server: ${{ steps.plan.outputs.server }}
       watch: ${{ steps.plan.outputs.watch }}
@@ -64,16 +61,6 @@ jobs:
             echo "- Watch app $version: $([ $watch = true ] && echo yes || echo 'nothing new')"
             echo "- Store description and images: $([ $listing = true ] && echo yes || echo 'nothing new')"
           } >> "$GITHUB_STEP_SUMMARY"
-      # This run has everything an older one had, so only the newest should ask for approval.
-      - name: Cancel older releases that wait for approval
-        if: env.MODE == 'release' && (steps.plan.outputs.server == 'true' || steps.plan.outputs.watch == 'true' || steps.plan.outputs.listing == 'true')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --status waiting --json databaseId --jq '.[].databaseId' |
-            while read -r id; do
-              if [ "$id" -lt "$GITHUB_RUN_ID" ]; then gh run cancel -R "$GITHUB_REPOSITORY" "$id" || true; fi
-            done
 
   checks:
     name: Checks
@@ -81,7 +68,7 @@ jobs:
     if: needs.plan.outputs.server == 'true' || needs.plan.outputs.watch == 'true' || needs.plan.outputs.listing == 'true'
     uses: ./.github/workflows/checks.yml
 
-  # One job, so one approval is enough and the secrets never leave it. Windows, because
+  # One job, so the secrets never leave it. Windows, because
   # build-store.ps1 is the build that has been used and tested all along.
   release:
     name: Release
@@ -89,7 +76,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     environment: release
-    # A release that waits for approval holds its group, so a check run needs one of its own.
+    # One release at a time. A check run changes nothing, so it need not wait for one.
     concurrency:
       group: release-${{ inputs.mode || 'release' }}
       cancel-in-progress: false
@@ -113,7 +100,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # An approval given late, or a re-run, must not put an older version back.
+      # A slow run, or a re-run, must not put an older version back.
       - name: Is this still the newest main?
         run: |
           newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
@@ -208,7 +195,9 @@ jobs:
         run: node garmin/tools/publish-store.mjs publish --iq "garmin/bin/kakas-public-$VERSION.iq"
       - name: Make the GitHub release
         if: needs.plan.outputs.watch == 'true' && env.MODE == 'release'
+        # A merge during a release is planned before that release adds its tag, so look again.
         run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --silent 2> /dev/null; then echo "v$VERSION is already released."; exit 0; fi
           gh release create "v$VERSION" "garmin/bin/kakas-public-$VERSION.iq" -R "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$VERSION" --notes-file "garmin/store/whats-new/$VERSION.md"
       # After the new version, so that a problem with an image does not hold it back.

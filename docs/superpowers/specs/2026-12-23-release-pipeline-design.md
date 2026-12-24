@@ -1,13 +1,14 @@
 # Release pipeline
 
 **Why:** releasing is by hand today: `wrangler deploy`, building the package, and filling in the
-store's upload form. One approval should do all of it.
+store's upload form. One approval, of the merge, should do all of it.
 
 ## Decided by the owner
 
 - Fully automatic, including the Garmin store, with the Garmin password as a GitHub secret.
 - Nobody but the owner merges to `main`. Anyone may open a pull request.
 - The repository is public.
+- Since 2026-12-24, approving the merge is enough: a release no longer asks for an approval of its own.
 
 ## Approaches to the store upload
 
@@ -25,13 +26,13 @@ download the watches' files.
   tests, the store script's tests, and that a new watch version has its "What's New" text.
 - `release.yml`, on every push to `main`: works out what is not live yet. The server is compared with
   the `server-live` tag, and the watch app's version in `manifest.xml` with the `v<version>` tags. If
-  something is new, it waits for the owner's approval (the `release` environment), then runs one job:
+  something is new, it runs one job:
   1. Build and sign the public app's package, and keep it as an artifact.
   2. Sign in to the store and check that the upload would work. Nothing is live before this passes.
   3. Deploy the server, check that it answers, and move `server-live`.
   4. Upload the version to the store with its "What's New", then make the GitHub release `v<version>`.
-- One job, so one approval, and the secrets stay in the environment: a workflow on another
-  branch can't read them.
+- One job, and its secrets stay in the `release` environment: a workflow on another branch can't
+  read them.
 - The server goes first, since a new app may need it. Installed versions must keep working (CLAUDE.md).
 - Every step can be repeated: a failed release is run again and skips what is already done.
 - "Check only" (run by hand) does steps 1 and 2 and tests the Cloudflare token, and changes nothing.
