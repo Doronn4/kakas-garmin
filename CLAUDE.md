@@ -21,9 +21,10 @@ Live server: `https://kakas-mcp.doronm.workers.dev` (also `ServerUrl` in
 - Never commit a developer key (`*.der`), `garmin/bin/`, or `*.prg`. The key lives outside the repo,
   e.g. `%USERPROFILE%\.garmin\developer_key.der`.
 - Deploying `server/` changes the live service for every user, and so does a store release. Both go
-  through the Release workflow (see Releases below), which waits for the owner's approval. Never
-  approve it, start it in `release` mode or run `wrangler deploy` by hand unless the owner asks.
-- `main` takes only pull requests, approved by the owner.
+  through the Release workflow (see Releases below), which starts by itself on every merge to `main`.
+  Never merge, start it in `release` mode or run `wrangler deploy` by hand unless the owner asks.
+- `main` takes only pull requests, approved by the owner. That approval is the only one before
+  users get the change, so never loosen the "Protect main" rule or `CODEOWNERS`.
 - A watch pairing code (from kakas.org) is as good as a login. Never ask anyone to paste one into a
   chat. Don't complete pairing in the simulator unless asked.
 - Regenerate fonts only with `garmin/tools/make_font.py` (see Fonts below).
@@ -124,8 +125,8 @@ the whole summary fails (it returned 502 once: `team` exists only on `team_sched
 ## Releases
 
 `.github/workflows/`: `checks.yml` runs on every pull request, without secrets. `release.yml` runs on
-every push to `main` and releases what is not live yet, after one approval in the `release`
-environment, which holds the secrets. The design is in
+every push to `main` and releases what is not live yet, with no further approval. Its secrets are in
+the `release` environment, which only `main` can use. The design is in
 `docs/superpowers/specs/2026-12-23-release-pipeline-design.md`.
 
 - A new watch version is a higher `version` in `manifest.xml` plus `store/whats-new/<version>.md`.
