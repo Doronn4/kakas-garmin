@@ -2,8 +2,9 @@
 // buzzes and asks whether to open the app, with a line like "Event at 10:00, in 5 min".
 // The Venu 2 has no notifications API, so this is Background.requestApplicationWake. Its
 // prompt is in the system font, which has no Hebrew: the event's name shows in the app.
-// The next background run is set for just before the next alert (or the brief), or in 15
-// minutes, whichever comes first.
+// The next background run is set for just before the next alert (or the brief), or for the
+// next fetch, whichever comes first. If the user set to fetch less often than every 15 minutes, a
+// run for an alert does not fetch.
 import Toybox.Application;
 import Toybox.Background;
 import Toybox.Lang;
@@ -13,6 +14,7 @@ import Toybox.Time;
 module Alerts {
     const BRIEF_BEFORE = 40;   // minutes before the day's first event
     const MIN_GAP = 5;         // the system runs the background at most every 5 minutes
+    const NEVER = 99999;       // minutes: no run to set
 
     // At the end of a background run, after the summary is saved.
     function run() as Void {
@@ -64,6 +66,32 @@ module Alerts {
         return a instanceof Dictionary && today.equals(a.get("day")) ? Store.list(a, "ev") : [];
     }
 
+    // The glance has only the day's next few events, as of the last fetch. When a run does not
+    // fetch, brings them up to date from the whole day's.
+    function renewGlance() as Void {
+        var g = Store.glance();
+        var a = Application.Storage.getValue("evs");
+        if (g != null && a instanceof Dictionary && Store.sameDay(a, g)) {
+            Application.Storage.setValue("gl", Store.glanceOf(g, null, Store.list(a, "ev")));
+        }
+    }
+
+    // Minutes until it is time to fetch: 0 for now, NEVER if only by hand. At 15 minutes every
+    // run fetches, also one that is for an alert. A few minutes early counts as on time, so
+    // that a run is not followed by another just for the fetch.
+    function untilFetch() as Number {
+        var every = Store.every();
+        if (every == 0) {
+            return NEVER;
+        }
+        var got = Application.Storage.getValue("got");
+        if (every <= Store.REFRESH || !(got instanceof Number)) {
+            return 0;
+        }
+        var left = every - (Time.now().value() - got) / 60;
+        return left <= MIN_GAP || left > every ? 0 : left;     // more: the clock was set back
+    }
+
     // Sets the next background run. The app calls this too, so an earlier run that is already
     // set is kept.
     function scheduleNext() as Void {
@@ -72,9 +100,10 @@ module Alerts {
         }
         var lead = Store.alertLead();
         var brief = Store.briefOn();
-        if (lead == 0 && !brief) {
+        var left = untilFetch();
+        if (lead == 0 && !brief && Store.every() == Store.REFRESH) {
             // Nothing to time: every 15 minutes, as before alerts existed.
-            Background.registerForTemporalEvent(new Time.Duration(Store.REFRESH_SECONDS));
+            Background.registerForTemporalEvent(new Time.Duration(Store.REFRESH * 60));
             return;
         }
         var now = Store.nowMinutes();
@@ -88,7 +117,9 @@ module Alerts {
                 soonest = m;
             }
         }
-        var next = now + Store.REFRESH_SECONDS / 60;
+        // If it is time to fetch, this run or the app is about to: should that fail, the next try
+        // is in 15 minutes.
+        var next = left == NEVER ? NEVER : now + (left == 0 ? Store.REFRESH : left);
         if (next < soonest) {
             next = soonest;
         }
@@ -111,16 +142,21 @@ module Alerts {
                 next = earlier(next, Store.minutes(first[0]), BRIEF_BEFORE, soonest);
             }
         }
+        if (next == NEVER) {
+            Background.deleteTemporalEvent();
+            return;
+        }
         var at = new Time.Moment(day0 + next * 60);
         var set = Background.getTemporalEventRegisteredTime();
-        if (set instanceof Time.Moment && set.value() > Time.now().value() && set.value() <= at.value()) {
+        // When the time to fetch is known, an earlier run is only a leftover: replace it.
+        if (left == 0 && set instanceof Time.Moment && set.value() > Time.now().value() && set.value() <= at.value()) {
             return;
         }
         try {
             Background.registerForTemporalEvent(at);
         } catch (e) {
             // Refused (too soon after the last run): every 15 minutes, as without alerts.
-            Background.registerForTemporalEvent(new Time.Duration(Store.REFRESH_SECONDS));
+            Background.registerForTemporalEvent(new Time.Duration(Store.REFRESH * 60));
         }
     }
 

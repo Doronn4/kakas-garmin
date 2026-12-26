@@ -53,9 +53,11 @@ try {
     foreach ($device in 'fr965', 'venu2', 'vivoactive5', 'vivoactive6', 'fr70', 'fr165', 'fr165m', 'fr170', 'fr170m', 'fr265', 'fr265s', 'venu2s', 'venusq2', 'venusq2m', 'fr245m', 'fr645m', 'fr745', 'fr945', 'fr945lte') {
         Write-Host "Building $device ($version)..."
         $prg = Join-Path $build "kakas-$device.prg"
+        # -r, as in the store: with debug information in, a busy day does not fit the glance of the
+        # 240 px watches.
         # monkeyc writes warnings to stderr, which 'Stop' would turn into an error: read it as text.
         $ErrorActionPreference = 'Continue'
-        $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -w 2>&1 | ForEach-Object { "$_" } | Out-String
+        $log = & $monkeyc -f monkey.jungle -d $device -o $prg -y $Key -r -w 2>&1 | ForEach-Object { "$_" } | Out-String
         $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ne 0 -or $log -notmatch 'BUILD SUCCESSFUL') { Write-Host $log; throw "Build failed for $device." }
         # A watch with no glances: these two notes are expected, and only these.

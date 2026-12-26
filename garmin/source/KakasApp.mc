@@ -29,6 +29,7 @@ class KakasApp extends Application.AppBase {
     function getInitialView() as [Views] or [Views, InputDelegates] {
         Saved.takeInstalled();
         Alerts.scheduleNext();
+        Alerts.renewGlance();   // by hand, opening the app does not fetch
         var view = new MainView();
         _view = view;
         return [view, new MainDelegate(view)];
@@ -57,8 +58,8 @@ class KakasApp extends Application.AppBase {
     }
 }
 
-// Every 15 minutes, even when the app is closed: fetch a small summary and save it, so the
-// glance is fresh the moment it is shown.
+// Every 15 minutes, or as the user set, even when the app is closed: fetch a small summary and
+// save it, so the glance is fresh the moment it is shown. Also runs just for an alert.
 (:background)
 class KakasService extends System.ServiceDelegate {
     function initialize() {
@@ -70,6 +71,14 @@ class KakasService extends System.ServiceDelegate {
     function onTemporalEvent() as Void {
         // A next run is set before anything else, so a failed fetch does not stop the runs.
         Alerts.scheduleNext();
+        // Not time to fetch (this run is for an alert), or no phone, where the request would only
+        // wait to fail: work from the saved summary.
+        if (Store.linked() && (Alerts.untilFetch() != 0 || !Store.online())) {
+            Alerts.renewGlance();
+            Alerts.run();
+            Background.exit(null);
+            return;
+        }
         if (Mode.DIRECT) {
             // The direct build reads kakas.org itself (Direct.mc), today only.
             // Simulator test builds fetch everything here, so the full fetch shows in the log.
@@ -78,8 +87,7 @@ class KakasService extends System.ServiceDelegate {
             return;
         }
         var t = Store.token();
-        // Without the phone the request would only wait to fail: leave it to the next run.
-        if (t == null || !Store.configured() || !Store.online()) {
+        if (t == null || !Store.configured()) {
             Background.exit(null);
             return;
         }

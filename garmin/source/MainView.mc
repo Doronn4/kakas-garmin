@@ -128,7 +128,7 @@ module Ui {
 
 class MainView extends WatchUi.View {
     private const STUCK = 40;       // seconds to wait for an answer before giving up on it
-    private const FRESH = 300;      // seconds between fetches while the app stays open
+    private const FRESH = 300;      // seconds between fetches while the app stays open (see fresh())
 
     private var _status = null;  // a problem, or "loading"
     private var _short = null;   // the same in a word or two, for the top of the home screen
@@ -199,12 +199,20 @@ class MainView extends WatchUi.View {
             WatchUi.requestUpdate();
         }
         var online = Store.online();
-        if (online && !_online) {
+        if (online && !_online && (_fails > 0 || Store.every() == Store.REFRESH)) {
             _next = 0;      // the phone is back
             _fails = 0;
         }
         _online = online;
         if (_pair != null || now < _next || !Store.configured()) {
+            return;
+        }
+        if (Store.every() == 0 && Store.linked()) {
+            // Only by hand: refresh() is the one way to fetch. With nothing saved, say so.
+            if (_status == null && Saved.summary() == null) {
+                _status = "לחיצה לרענון";
+                WatchUi.requestUpdate();
+            }
             return;
         }
         if (!online) {
@@ -338,12 +346,18 @@ class MainView extends WatchUi.View {
         _short = null;
         _asked = false;
         _fails = 0;
-        _next = Time.now().value() + FRESH;
+        _next = Time.now().value() + fresh();
         if (news) {
             changed();
         } else if (shown) {
             WatchUi.requestUpdate();
         }
+    }
+
+    // Seconds to the next fetch while the app stays open: 5 minutes, or longer if so set.
+    private function fresh() as Number {
+        var every = Store.every();
+        return every > Store.REFRESH ? every * 60 : FRESH;
     }
 
     // Tries again in 15 seconds, then 30, 60 and so on up to 5 minutes. A fetch the user did not
@@ -718,11 +732,13 @@ module HebMenu {
     // The settings, each showing its value; selecting one changes it.
     function prefs(focus as Number) as WatchUi.CustomMenu {
         var lead = Store.alertLead();
+        var every = Store.every();
         var menu = make("הגדרות", [
             [:alert, lead == 0 ? "התראה: כבויה" : "התראה: " + lead + " דק׳", null],
             [:skip, Store.skipOn() ? "הפסקות: מדלג" : "הפסקות: מציג", null],
             [:brief, Store.briefOn() ? "תדריך: פועל" : "תדריך: כבוי", null],
-            [:prayers, Store.prayersHidden() ? "תפילות: מוסתרות" : "תפילות: מוצגות", null]
+            [:prayers, Store.prayersHidden() ? "תפילות: מוסתרות" : "תפילות: מוצגות", null],
+            [:every, "רענון: " + (every == 0 ? "ידני" : (every == 180 ? "3 שעות" : Store.span(every))), null]
         ]);
         menu.setFocus(focus);
         return menu;
@@ -813,7 +829,7 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.switchToView(t, new TimelineDelegate(t, _view, _depth + 1), WatchUi.SLIDE_LEFT);
         } else if (id == :prefs) {
             WatchUi.switchToView(HebMenu.prefs(0), new KakasMenuDelegate(_view, _depth), WatchUi.SLIDE_LEFT);
-        } else if (id == :alert || id == :skip || id == :brief || id == :prayers) {
+        } else if (id == :alert || id == :skip || id == :brief || id == :prayers || id == :every) {
             // Change it, then show the menu again with the new value.
             var s = Application.Storage;
             var focus = 0;
@@ -826,6 +842,10 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
             } else if (id == :brief) {
                 s.setValue("sBrief", !Store.briefOn());
                 focus = 2;
+            } else if (id == :every) {
+                var e = Store.every();
+                s.setValue("sEvery", e == 15 ? 30 : (e == 30 ? 60 : (e == 60 ? 180 : (e == 180 ? 0 : 15))));
+                focus = 4;
             } else {
                 Saved.hidePrayers(!Store.prayersHidden());
                 focus = 3;
