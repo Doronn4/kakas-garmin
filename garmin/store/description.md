@@ -18,7 +18,7 @@
 2. מתחברים פעם אחת בדפדפן, לפי ההוראות בדף.
 3. תוך כמה שניות הנתונים בשעון.
 
-מה צריך: טלפון מחובר לאינטרנט עם אפליקציית Garmin Connect. הנתונים מתעדכנים בערך כל 15 דקות.
+מה צריך: טלפון מחובר לאינטרנט עם אפליקציית Garmin Connect. הנתונים מתעדכנים בערך כל 15 דקות, ואפשר לבחור בהגדרות רענון נדיר יותר או ידני בלבד, כדי לחסוך בסוללה.
 
 האפליקציה בעברית. טקסט התזכורות באנגלית, כי בגופן של השעון אין עברית.
 
@@ -44,6 +44,6 @@ Getting started:
 2. Sign in once in the browser, following the page.
 3. Your data appears on the watch within seconds.
 
-Requires a phone with Garmin Connect and an internet connection. Data refreshes about every 15 minutes.
+Requires a phone with Garmin Connect and an internet connection. Data refreshes about every 15 minutes. To save battery, you can pick a longer interval or manual refresh only, in the settings.
 
 Free, with no ads. An independent project, not affiliated with Garmin. Support: by the email on this page, as time allows.

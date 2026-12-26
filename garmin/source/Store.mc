@@ -10,7 +10,7 @@ import Toybox.Time.Gregorian;
 
 (:background, :glance)
 module Store {
-    const REFRESH_SECONDS = 900;
+    const REFRESH = 15;     // minutes between background runs, unless set to fetch less often
 
     function server() as String {
         var url = Application.Properties.getValue("ServerUrl");
@@ -63,6 +63,7 @@ module Store {
         Application.Storage.deleteValue("lite");
         Application.Storage.deleteValue("gl");
         Application.Storage.deleteValue("evs");
+        Application.Storage.deleteValue("got");
     }
 
     // The full summary (Saved.summary() reads it) and its events(), until drop().
@@ -84,6 +85,7 @@ module Store {
     // A summary from the server. Neither save loads the full one: the background could not.
     function save(d as Dictionary, lite as Boolean) as Void {
         drop();
+        Application.Storage.setValue("got", Time.now().value());    // for Alerts.untilFetch()
         var ev = list(d, "ev");
         var all = [] as Array;
         for (var i = 0; i < ev.size(); i++) {
@@ -105,7 +107,11 @@ module Store {
         }
     }
 
-    // The glance's keys, and the next ten events as [start, end, title], with the kind only for a
+    // How many of the next events the glance gets: fewer where it has little memory.
+    (:fullcolor) const GLANCE_EVENTS = 10;
+    (:fewcolor) const GLANCE_EVENTS = 6;
+
+    // The glance's keys, and the next events as [start, end, title], with the kind only for a
     // break or a meal. The glance has about 4 KB for all of it on the older watches, so a title
     // is cut to 32 characters (it has two short lines at most). A lite summary lacks some
     // counts (feedback, "mb"): those stay as the last full one had them that day.
@@ -124,7 +130,7 @@ module Store {
         }
         var now = nowMinutes();
         var out = [] as Array;
-        for (var i = 0; i < all.size() && out.size() < 10; i++) {
+        for (var i = 0; i < all.size() && out.size() < GLANCE_EVENTS; i++) {
             var e = all[i] as Array;
             if (!isOver(e, now)) {
                 var title = e[2] as String;
@@ -185,13 +191,21 @@ module Store {
 
     // From the glance, which has no memory for the day's events: only makes sure that a
     // background run is set. The background and the app set the exact times (Alerts.scheduleNext).
+    // With "only by hand", none set can be right: there may be no alert left today.
     function schedule() as Void {
-        if (linked() && Background.getTemporalEventRegisteredTime() == null) {
-            Background.registerForTemporalEvent(new Time.Duration(REFRESH_SECONDS));
+        if (linked() && every() != 0 && Background.getTemporalEventRegisteredTime() == null) {
+            Background.registerForTemporalEvent(new Time.Duration(REFRESH * 60));
         }
     }
 
     // ---------- settings, kept on the watch (the settings menu) ----------
+
+    // Minutes between fetches from the server, to save battery: 15 (unless set), 30, 60 or 180.
+    // 0 is only by hand: nothing fetches until the user asks, not even opening the app.
+    function every() as Number {
+        var v = Application.Storage.getValue("sEvery");
+        return v instanceof Number ? v : REFRESH;
+    }
 
     // Minutes before an event to alert, 0 for no alerts. 5 unless set.
     function alertLead() as Number {
@@ -327,13 +341,15 @@ module Store {
         return found.length() > 0 && !(found.equals("ערבית") && minutes(e[0]) < 960);
     }
 
-    // Today's summary, but more than an hour old (the phone has not been reachable).
+    // Today's summary, but more than an hour old (the phone has not been reachable), or half an
+    // hour late if the user set to fetch less often.
     function old(sum) as Boolean {
         if (sum == null || !today().equals(sum.get("day"))) {
             return false;
         }
         var upd = minutes(sum.get("upd"));
-        return upd >= 0 && nowMinutes() - upd > 60;
+        var late = every() + 30;
+        return upd >= 0 && nowMinutes() - upd > (late > 60 ? late : 60);
     }
 
     // What the glance says when it has no event to show.
@@ -344,7 +360,7 @@ module Store {
         if (sum == null) {
             return "ממתין לנתונים…";
         }
-        return today().equals(sum.get("day")) ? "אין עוד אירועים" : "ממתין לעדכון של היום…";
+        return today().equals(sum.get("day")) ? "אין עוד אירועים" : "עוד לא עודכן היום";
     }
 
     // The events to show first, as their places in `ev`: all that are on now, the first to end
@@ -423,36 +439,5 @@ module Store {
     // All that is open, in one number.
     function total(sum) as Number {
         return num(sum, "inq") + num(sum, "lt") + num(sum, "dt") + num(sum, "mb") + num(sum, "pl") + num(sum, "fm");
-    }
-
-    // How much is open: "פניות 1 · סקרים 3", or "אין משהו פתוח".
-    function counts(sum) as String {
-        var parts = [] as Array<String>;
-        if (num(sum, "inq") > 0) {
-            parts.add("פניות " + num(sum, "inq"));
-        }
-        if (num(sum, "lt") > 0) {
-            parts.add("משימות " + num(sum, "lt"));
-        }
-        if (num(sum, "dt") > 0) {
-            parts.add("הגשות " + num(sum, "dt"));
-        }
-        if (num(sum, "mb") > 0) {
-            parts.add("משובים " + num(sum, "mb"));
-        }
-        if (num(sum, "pl") > 0) {
-            parts.add("סקרים " + num(sum, "pl"));
-        }
-        if (num(sum, "fm") > 0) {
-            parts.add("טפסים " + num(sum, "fm"));
-        }
-        if (parts.size() == 0) {
-            return "אין משהו פתוח";
-        }
-        var s = parts[0];
-        for (var i = 1; i < parts.size(); i++) {
-            s += " · " + parts[i];
-        }
-        return s;
     }
 }

@@ -88,7 +88,7 @@ class KakasGlance extends WatchUi.GlanceView {
         var h = dc.getHeight();
         var second = "";
         if (sum != null && Store.linked() && Store.today().equals(sum.get("day"))) {
-            second = Store.old(sum) ? updated(sum) : Store.counts(sum);
+            second = Store.old(sum) ? updated(sum) : counts(sum);
         }
         var first = Store.nextLine(sum);
         var row = dc.getFontHeight(_font) * 35 / 41;
@@ -111,6 +111,38 @@ class KakasGlance extends WatchUi.GlanceView {
             }
             text(dc, r, y, _font, Rtl.fit(dc, second, _font, r), Store.old(sum) ? WARN : Graphics.COLOR_LT_GRAY, R);
         }
+    }
+
+    // How much is open: "פניות 1 · סקרים 3", or "אין משהו פתוח". Here and not in Store, since the
+    // older watches have no room for it.
+    private function counts(sum) as String {
+        var parts = [] as Array<String>;
+        if (Store.num(sum, "inq") > 0) {
+            parts.add("פניות " + Store.num(sum, "inq"));
+        }
+        if (Store.num(sum, "lt") > 0) {
+            parts.add("משימות " + Store.num(sum, "lt"));
+        }
+        if (Store.num(sum, "dt") > 0) {
+            parts.add("הגשות " + Store.num(sum, "dt"));
+        }
+        if (Store.num(sum, "mb") > 0) {
+            parts.add("משובים " + Store.num(sum, "mb"));
+        }
+        if (Store.num(sum, "pl") > 0) {
+            parts.add("סקרים " + Store.num(sum, "pl"));
+        }
+        if (Store.num(sum, "fm") > 0) {
+            parts.add("טפסים " + Store.num(sum, "fm"));
+        }
+        if (parts.size() == 0) {
+            return "אין משהו פתוח";
+        }
+        var s = parts[0];
+        for (var i = 1; i < parts.size(); i++) {
+            s += " · " + parts[i];
+        }
+        return s;
     }
 
     // "עוד 38 דק׳ לסיום" or "בעוד 12 דק׳ · 11:17", as much of it as fits.

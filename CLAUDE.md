@@ -243,9 +243,13 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   events and the morning brief, as `Background.requestApplicationWake` (the watch buzzes and offers to open the app). It also sets the
   next background run: just before the next alert, else in 15 minutes, never sooner than 5 minutes
   after the last run (the system throws otherwise). With alerts and the brief both off, it is the
-  plain 15-minute `Duration` as before. It reads the day's events from `evs`, not
+  plain 15-minute `Duration` as before. How often to fetch is a setting (`sEvery`: 15, 30, 60 or
+  180 minutes, 0 for only by hand; `Store.every()`). At 15 every run fetches; above it
+  `untilFetch()` counts from the last saved fetch (`got`), and a run for an alert does not fetch. At
+  0 nothing but `MainView.refresh()` fetches, not even opening the app, and with no alert left
+  today no run is set. It reads the day's events from `evs`, not
   the full summary, and its text has no Hebrew, since the wake prompt is built-in UI. The settings
-  (`sAlert`, `sSkip`, `sBrief` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
+  (`sAlert`, `sSkip`, `sBrief`, `sEvery` in Storage) are in the menu's "הגדרות" (`HebMenu.prefs`).
 - `Timeline.mc`: the day on an hour scale, from the menu's "ציר זמן": dark cards with a stripe in the
   kind's colour, side by side when events overlap. Short events make the whole scale taller, so
   that their name fits (`build()`). A card's text is wrapped once, when it is first drawn, and
@@ -257,7 +261,7 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
   `keep()` takes a fetched summary and writes it to Storage only if it has news or what is there
   is 20 minutes old: writing is slow enough to feel in a scroll.
 - `Store.mc` (glance and background scope): storage, the token, the summary, time helpers, and the
-  texts they share (`nextLine`, `counts`, `total`, `span`, `isOver`, `old`). `current()`
+  texts they share (`nextLine`, `total`, `span`, `isOver`, `old`). `current()`
   picks the events to show first, for the glance, the home screen and the schedule alike: all that are
   on now (events can overlap), the first to end first; else the next, with any that start with it. With
   "skip breaks" on (`sSkip`), a break or a meal gives way to a real event.
@@ -321,7 +325,7 @@ Shapes are smooth only after `Ui.smooth(dc)`, which every draw must call.
 Requests go through the phone, which comes and goes. The screens always draw what is saved, and
 `MainView.tick()` (every 3 seconds) does the rest: it drops a request with no answer after 40
 seconds (`STUCK`), tries a failed one again after 15, 30, 60... seconds up to 5 minutes, fetches
-again after 5 minutes (`FRESH`), and right away when the phone is back. No request is sent without
+again after 5 minutes (`FRESH`; longer if set, never in manual mode), and right away when the phone is back. No request is sent without
 a phone (`Store.online()`), in the background either. A fetch the user did not ask for fails
 quietly. `Ui.version` goes up only when a summary has news (`same()`), so an open message stays
 open. A summary too large for the watch is asked for again with `lite=1`. To check: the
@@ -356,7 +360,8 @@ simulator's Settings > Connection Type > BLE, and a mock server that never answe
     the background saves its lite one as `lite`, both saves write the glance's small copy `gl`,
     and `Saved.summary()` merges `lite` into `sum` for the app.
     `evs` is the whole day's events, for the app and `Alerts`; `gl` has only the
-    next 10, trimmed: the 745's glance has about 4 KB left for data.
+    next 6 (10 on the other watches), trimmed: the 745's glance has about 4 KB left for data. A
+    run that does not fetch renews it from `evs` (`Alerts.renewGlance()`).
   - No touchscreen: START opens a cut message (`SectionView.press()`).
   - The 245 and 55 have only 64 KB for the whole app: the code and fonts alone take 54 KB, so
     they are not supported yet. The Forerunner 45 runs no apps.
@@ -370,10 +375,11 @@ simulator's Settings > Connection Type > BLE, and a mock server that never answe
   All are made from `tools/logo.png` with `tools/make_icon.py`, on a circle: round screens cut a
   square's corners off in the glance list, and the Venu draws a ring around it.
 - **Glance memory:** glance code and resources need `(:glance)` or `scope="glance"`. On the 240 px
-  watches a busy day ran out of it, so `Store.glanceOf()` keeps ten events at most, none that is
+  watches a busy day ran out of it, so `Store.glanceOf()` keeps six events at most there, none that is
   over, with short names, and they have a small glance of their own (`GlanceSmall.mc`, `(:fewcolor)`). The
   background's code (`Alerts`, `KakasService`) counts too: these watches load it with the glance. Test changes there with
-  16 events and long names. Several simulators at once sometimes stop repainting their window: look
+  16 events and long names, in a release build (`-r`), as the store and the installer have: a
+  debug build takes 2 KB more and runs out of memory on such a day. On the 745 it then uses 26.1 KB of 28.6. Several simulators at once sometimes stop repainting their window: look
   for the draws in the log, not only at the picture.
 
 ### Adding a device
