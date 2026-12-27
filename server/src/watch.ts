@@ -7,6 +7,7 @@
 // the server keeps for them. The mapping is encrypted with a key derived from the token.
 import { account, randomToken, sha256hex, type AccountEnv } from './account';
 import { Rest, RestError, type SupabaseConfig } from './supabase';
+import { RollCall, mayCount, parseChanges } from './rollcall';
 import { UserContext, addDays, todayInIsrael } from './tools';
 
 type Row = Record<string, any>;
@@ -305,6 +306,7 @@ export async function buildSummary(rest: Rest, userId: string, lite: boolean, ne
     out.dtl = openDeadlines.slice(0, lite ? 3 : 8).map((d) => [String(d.due_date).slice(8, 10) + '.' + String(d.due_date).slice(5, 7), oneLine(d.title, 48)]);
   }
   if (!lite) {
+    if (mayCount(me)) out.rc = 1; // the watch offers the team's roll call
     out.ev2 = ev(addDays(today, 1));
     out.fm = openForms.length;
     out.pll = polls.filter((p) => !voted.has(p.id)).slice(0, 5).map((p) => oneLine(p.title, 60));
@@ -331,6 +333,29 @@ export async function summary(env: WatchEnv, req: Request): Promise<Response> {
   } catch (e) {
     if (e instanceof RestError) {
       console.error('watch summary:', e.status, e.message);
+      return json({ error: 'upstream', status: e.status, message: e.message }, 502);
+    }
+    throw e;
+  }
+}
+
+/** The team's roll call: applies what was counted on the watch, if anything, and returns the list. */
+export async function rollCall(env: WatchEnv, req: Request): Promise<Response> {
+  const auth = req.headers.get('Authorization') ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const session = token ? await sessionFor(env, token) : null;
+  if (!session) return json({ error: 'unpaired' }, 401);
+  const changes = parseChanges(await req.json().catch(() => null));
+  try {
+    const ctx = new UserContext(new Rest(cfg(env), session.access), session.userId);
+    const me = await ctx.me();
+    if (!mayCount(me)) return json({ no: 1 });
+    return json(await new RollCall(await ctx.rest(), await ctx.companyId(), me).run(changes));
+  } catch (e) {
+    if (e instanceof RestError) {
+      // The site refused the change. Sending it again would not help, so the watch drops it.
+      if (e.status === 403) return json({ no: 1 });
+      console.error('watch roll call:', e.status, e.message);
       return json({ error: 'upstream', status: e.status, message: e.message }, 502);
     }
     throw e;

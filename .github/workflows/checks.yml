@@ -39,6 +39,8 @@ jobs:
         run: node test/e2e.mjs
       - name: Watch, end to end
         run: node test/watch-e2e.mjs
+      - name: Roll call from the watch, end to end
+        run: node test/rollcall-e2e.mjs
       - name: 60 users at once
         run: node test/many-users.mjs
       - name: The check that runs after a deploy

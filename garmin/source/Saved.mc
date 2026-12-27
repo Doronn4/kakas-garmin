@@ -14,6 +14,7 @@ module Saved {
         if (p instanceof String && p.length() > 0) {
             Application.Storage.setValue("token", p);
             Store.forget(); // it may be another account's
+            Roll.forget();
             Application.Properties.setValue("PairToken", "");
         }
     }

@@ -178,6 +178,9 @@ class MainView extends WatchUi.View {
     // drops a request that got no answer, and fetches when it is time to, or once the phone is
     // back. Public for the timer.
     function tick() as Void {
+        if (_pair == null) {
+            Roll.tick(self);
+        }
         var now = Time.now().value();
         var minute = Store.nowMinutes();
         if (minute != _minute) {
@@ -187,8 +190,7 @@ class MainView extends WatchUi.View {
         if (_busy) {
             // The direct build has its own time limits, and must not be cut in a sign-in.
             if (now - _since > STUCK && !Mode.DIRECT) {
-                Communications.cancelAllRequests();
-                _busy = false;
+                cancel();
                 failed(Communications.NETWORK_REQUEST_TIMED_OUT);
             }
             return;
@@ -270,6 +272,12 @@ class MainView extends WatchUi.View {
         } else {
             startPairing();
         }
+    }
+
+    // Gives up on every request that is out. Also for the roll call, whose requests are its own.
+    function cancel() as Void {
+        Communications.cancelAllRequests();
+        _busy = false;
     }
 
     private function wait() as Void {
@@ -407,6 +415,7 @@ class MainView extends WatchUi.View {
     function startPairing() as Void {
         stopTimer();
         _pair = null;
+        Roll.unsure();      // it may be paired with another account now
         _status = "מתחבר לשרת…";
         wait();
         WatchUi.requestUpdate();
@@ -505,6 +514,7 @@ class MainView extends WatchUi.View {
             );
         }
         Store.setToken(null);
+        Roll.forget();
         Background.deleteTemporalEvent();
         _focus = 0;
         startPairing();
@@ -746,8 +756,9 @@ module HebMenu {
 
     // From the home screen (depth 0) or a section (depth 1).
     function settings(view as MainView, depth as Number) as Void {
-        var items = [[:refresh, "רענון", null], [:style, "עיצוב המסך", null],
-            [:timeline, "ציר זמן", null], [:prefs, "הגדרות", null]];
+        var items = Roll.offered() ? [[:roll, "ממ\"יה", null]] : [];
+        items.addAll([[:refresh, "רענון", null], [:style, "עיצוב המסך", null],
+            [:timeline, "ציר זמן", null], [:prefs, "הגדרות", null]]);
         if (!Mode.DIRECT) {     // the direct build has no pairing to undo: its login is built in
             items.add([:unpair, "ניתוק השעון", Ui.WARN]);
         }
@@ -816,7 +827,9 @@ class KakasMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if (id == :refresh) {
+        if (id == :roll) {
+            WatchUi.switchToView(RollMenus.open(), new RollDelegate(false), WatchUi.SLIDE_LEFT);
+        } else if (id == :refresh) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             _view.refresh();
         } else if (id == :style) {
