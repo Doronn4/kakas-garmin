@@ -28,7 +28,7 @@ import {
 import { accountPage, consentPage, deviceOf, errorPage, helpPage, homePage, linkPage, page, pcPage, privacyPage, signInPage, watchDone, watchPage } from './pages';
 import { Rest, SupabaseAuthError, exchangeCode, googleAuthorizeUrl, refreshSession, s256, type SupabaseConfig, type SupabaseSession } from './supabase';
 import { buildServer } from './tools';
-import { pairLink, pairPoll, pairStart, summary as watchSummary, unpair } from './watch';
+import { pairLink, pairPoll, pairStart, rollCall, summary as watchSummary, unpair } from './watch';
 
 export { Account } from './account';
 
@@ -245,6 +245,7 @@ const authHandler: ExportedHandler<Env> = {
       if (url.pathname === '/watch/pair/start' && req.method === 'POST') return pairStart(env, url.origin);
       if (url.pathname === '/watch/pair/poll' && req.method === 'POST') return pairPoll(env, req);
       if (url.pathname === '/watch/summary' && req.method === 'GET') return watchSummary(env, req);
+      if (url.pathname === '/watch/rollcall' && req.method === 'POST') return rollCall(env, req);
       if (url.pathname === '/watch/unpair' && req.method === 'POST') return unpair(env, req);
 
       if (url.pathname === '/w') {

@@ -1,6 +1,6 @@
 ## עברית
 
-הקקסיה על השעון: הלו"ז, המשימות וההודעות שלך מ-kakas.org, לקריאה בלבד.
+הקקסיה על השעון: הלו"ז, המשימות וההודעות שלך מ-kakas.org, וספירת הצוות (ממ"יה).
 
 האפליקציה מיועדת רק למי שיש לו חשבון ב-kakas.org. בלי חשבון אי אפשר להשתמש בה.
 
@@ -10,6 +10,7 @@
 • הלו"ז של היום, עם שעות ומיקומים, וציר זמן צבעוני של היום ומחר
 • מה מחכה לטיפול: פניות, משימות, מועדי הגשה, סקרים, טפסים ומשובים
 • ההודעות האחרונות
+• ממ"יה: מי שמורשה לספור את הצוות שלו סופר ישר בשעון, גם בלי טלפון. הספירה נשלחת לאתר כשהטלפון חוזר
 • תזכורת 5, 10 או 15 דקות לפני כל אירוע, ותדריך בוקר עם שעת האירוע הראשון
 • אפשר לדלג על הפסקות ולהסתיר תפילות, בהגדרות
 
@@ -26,7 +27,7 @@
 
 ## English
 
-Your kakas.org schedule, tasks and messages on your watch. Read-only.
+Your kakas.org schedule, tasks and messages on your watch, and your team's roll call.
 
 This app is only for people who have a kakas.org account. Without one, it shows only the pairing screen. The app is in Hebrew.
 
@@ -36,6 +37,7 @@ What it shows:
 • Today's schedule with times and places, and a colour timeline of today and tomorrow
 • What needs your attention: inquiries, tasks, deadlines, polls, forms and feedback
 • The latest messages
+• Roll call: people who may count their team can do it on the watch, also without the phone. It is sent to the site when the phone is back
 • A reminder 5, 10 or 15 minutes before each event, and a morning brief with the time of the first one
 • Breaks can be skipped and prayers hidden, in the settings
 

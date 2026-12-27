@@ -92,10 +92,26 @@ module Alerts {
         return left <= MIN_GAP || left > every ? 0 : left;     // more: the clock was set back
     }
 
+    // While a roll call waits for the phone (RollSend): every 5 minutes, enough for the alerts
+    // too. The older watches do not send one from the background.
+    (:fullcolor)
+    function often() as Boolean {
+        if (!RollSend.waiting()) {
+            return false;
+        }
+        Background.registerForTemporalEvent(new Time.Duration(MIN_GAP * 60));
+        return true;
+    }
+
+    (:fewcolor)
+    function often() as Boolean {
+        return false;
+    }
+
     // Sets the next background run. The app calls this too, so an earlier run that is already
     // set is kept.
     function scheduleNext() as Void {
-        if (!Store.linked()) {
+        if (!Store.linked() || often()) {
             return;
         }
         var lead = Store.alertLead();

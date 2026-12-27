@@ -40,6 +40,15 @@ const tables = {
   poll_vote: [{ id: 'v1', poll_id: 'p1', voter_id: ME, option: 1 }],
   link: [{ id: 'l1', company_id: CO, title: 'טופס גימלים', url: 'https://example.org/gimel', category_id: 'c1' }],
   link_category: [{ id: 'c1', company_id: CO, name: 'מנהלה' }],
+  roll_call_member: [
+    { id: 'rc1', company_id: CO, team: 'צוות 3', user_id: 'cmd', full_name: 'מפקד לדוגמה', is_present: false, absence_reason: null, sort_order: 0 },
+    { id: 'rc2', company_id: CO, team: 'צוות 3', user_id: null, full_name: 'אלף בדיקה', is_present: false, absence_reason: '', sort_order: 1 },
+    { id: 'rc3', company_id: CO, team: 'צוות 3', user_id: null, full_name: 'בית בדיקה', is_present: false, absence_reason: 'בתים', sort_order: 2 },
+    { id: 'rc9', company_id: CO, team: 'צוות 4', user_id: null, full_name: 'צוות אחר', is_present: false, absence_reason: '', sort_order: 0 },
+  ],
+  roll_call_setting: [],
+  roll_call_count_log: [],
+  roll_call_mark_log: [],
   message: [{ id: 'msg1', company_id: CO, title: 'תזכורת', content: 'מחר מדים א\nבשעה 07:30 במגרש', is_hidden: false, expires_at: null, image: 'r2://abc.jpg' }],
 };
 
@@ -70,6 +79,18 @@ function rowsFor(table, u) {
   if (u && table === 'message') return tables.message.map((m) => ({ ...m, title: `${m.title} ל-User ${u}` }));
   return tables[table] ?? [];
 }
+
+// The roll call tables can be written to (rollcall.ts), so their filters work like the real ones.
+const ROLL = /^roll_call_/;
+const matches = (row, params) =>
+  [...params].every(([k, v]) => {
+    if (['select', 'order', 'limit'].includes(k)) return true;
+    if (v.startsWith('eq.')) return String(row[k]) === v.slice(3);
+    if (v.startsWith('gte.')) return Date.parse(row[k]) >= Date.parse(v.slice(4));
+    const list = /^in\.\((.*)\)$/.exec(v);
+    return !!list && list[1].split(',').map((s) => s.replace(/^"|"$/g, '')).includes(String(row[k]));
+  });
+let refuseWrites = false; // POST /__config?rls=1: Row Level Security hides the rows from updates
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -108,14 +129,43 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/__config') {
     if (url.searchParams.has('expires_in')) expiresIn = Number(url.searchParams.get('expires_in'));
     failNext = Number(url.searchParams.get('fail') ?? 0);
-    return json(res, 200, { expiresIn });
+    refuseWrites = url.searchParams.get('rls') === '1';
+    if (url.searchParams.has('position')) tables.users[0].position = url.searchParams.get('position');
+    if (url.searchParams.has('set')) tables[url.searchParams.get('set')] = JSON.parse(body); // a table's rows
+    return json(res, 200, url.searchParams.has('table') ? tables[url.searchParams.get('table')] : { expiresIn });
   }
   if (url.pathname === '/auth/v1/logout') {
     revoked.add((req.headers.authorization ?? '').slice(7));
     res.writeHead(204);
     return res.end();
   }
+  if (url.pathname === '/functions/v1/getRoster') {
+    return json(res, 200, { users: [{ id: 'cmd', display_name: 'מפקד הצוות', full_name: 'מפקד לדוגמה', team: 'צוות 3', position: 'platoon_commander' }] });
+  }
+  if (url.pathname === '/rest/v1/rpc/sync_roll_call_members') {
+    log.push({ table: 'rpc/sync_roll_call_members', query: '', company: req.headers['x-acting-company'] || null, auth: !!req.headers.authorization });
+    res.writeHead(204);
+    return res.end();
+  }
   const m = url.pathname.match(/^\/rest\/v1\/(\w+)$/);
+  if (m && req.method !== 'GET') {
+    log.push({ table: m[1], method: req.method, query: url.search, body, company: req.headers['x-acting-company'] || null, auth: !!req.headers.authorization });
+    if (!ROLL.test(m[1])) return json(res, 403, { message: 'the tests expect no write here' });
+    if (req.method === 'POST') {
+      const rows = JSON.parse(body).map((r) => ({ id: crypto.randomUUID(), ...r }));
+      tables[m[1]].push(...rows);
+      return json(res, 201, rows);
+    }
+    const rows = refuseWrites ? [] : tables[m[1]].filter((r) => matches(r, url.searchParams));
+    for (const r of rows) Object.assign(r, JSON.parse(body));
+    return json(res, 200, rows);
+  }
+  if (m && ROLL.test(m[1])) {
+    const key = url.searchParams.get('order')?.split('.');
+    const rows = tables[m[1]].filter((r) => matches(r, url.searchParams));
+    if (key) rows.sort((a, b) => (a[key[0]] < b[key[0]] ? -1 : 1) * (key[1] === 'desc' ? -1 : 1));
+    return json(res, 200, rows.slice(0, Number(url.searchParams.get('limit') ?? 1000)));
+  }
   if (m) {
     log.push({ table: m[1], query: url.search, company: req.headers['x-acting-company'] || null, auth: !!req.headers.authorization });
     const at = (req.headers.authorization ?? '').slice(7);

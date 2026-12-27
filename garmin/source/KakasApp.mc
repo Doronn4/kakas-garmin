@@ -41,7 +41,12 @@ class KakasApp extends Application.AppBase {
         return [new KakasGlance()];
     }
 
-    (:typecheck(disableGlanceCheck))
+    (:typecheck(disableGlanceCheck), :fullcolor)
+    function getServiceDelegate() as [ServiceDelegate] {
+        return [new RollService()];     // sends a roll call first, if one waits
+    }
+
+    (:typecheck(disableGlanceCheck), :fewcolor)
     function getServiceDelegate() as [ServiceDelegate] {
         return [new KakasService()];
     }

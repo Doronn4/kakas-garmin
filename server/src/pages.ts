@@ -121,12 +121,12 @@ function tutorialNotes(device: Device, origin: string): string {
   const pick = names.map(([d, name]) => (d === device ? `<strong>${name}</strong>` : `<a href="/help?d=${d}">${name}</a>`)).join('');
   const stored = '<a href="/privacy">מה נשמר, ואיך מוחקים</a>.';
   const bookmark = `<details><summary>מה הסימנייה עושה?</summary>
-<p>היא מעבירה את ההתחברות שלך מ-kakas.org לשרת הזה, לקריאה בלבד. לכן האתר מתנתק בדפדפן הזה${device === 'android' ? ' (וגם באפליקציה שעל מסך הבית)' : ''}, ומתחברים אליו מחדש כרגיל. ${stored}</p>
+<p>היא מעבירה את ההתחברות שלך מ-kakas.org לשרת הזה, שמציג את המידע ולא משנה דבר באתר, חוץ מספירת ממ"יה שעושים בשעון. לכן האתר מתנתק בדפדפן הזה${device === 'android' ? ' (וגם באפליקציה שעל מסך הבית)' : ''}, ומתחברים אליו מחדש כרגיל. ${stored}</p>
 <p class="warn">כמו כל התחברות, היא נותנת גישה לחשבון. מפעילים אותה רק כשהיא שולחת לשרת הזה (<bdi>${host}</bdi>).</p></details>`;
   return `${device === 'pc' ? '' : `<p><strong>לא מסתדר בטלפון?</strong> ${device === 'android' ? 'למשל, נפתחה האפליקציה של הקקסיה ואין שורת כתובת. ' : ''}מחברים את השעון מהמחשב. פותחים שם ב-Chrome את <a href="/pc"><bdi>${host}/pc</bdi></a></p>`}
 <p class="muted pick">ההוראות ל: ${pick}</p>
 ${device === 'android' ? `<details><summary>מה קורה כאן?</summary>
-<p>Google מחזיר לאתר הקקסיה כתובת עם קוד חד-פעמי. השרת הזה מחליף אותו בהתחברות משלו, ומשתמש בה לקריאה בלבד. הקוד עובד רק בדפדפן שבו התחלת, והאתר לא מתנתק. ${stored}</p></details>
+<p>Google מחזיר לאתר הקקסיה כתובת עם קוד חד-פעמי. השרת הזה מחליף אותו בהתחברות משלו, ומשתמש בה כדי להציג את המידע. הוא לא משנה דבר באתר, חוץ מספירת ממ"יה שעושים בשעון. הקוד עובד רק בדפדפן שבו התחלת, והאתר לא מתנתק. ${stored}</p></details>
 <details><summary>דרך אחרת: עם סימנייה</summary>${androidBookmark(origin)}${bookmark}</details>` : bookmark}`;
 }
 
@@ -210,7 +210,7 @@ ${done ? `<p class="ok">${escape(done)}</p>` : ''}
 
 export function homePage(origin: string): string {
   return `<h1>הקקסיה בשעון וב-Claude</h1>
-<p>השרת הזה מציג את הקקסיה, לקריאה בלבד, בשעון Garmin וב-Claude.</p>
+<p>השרת הזה מציג את הקקסיה בשעון Garmin וב-Claude. ב-Claude לקריאה בלבד. מהשעון אפשר גם לספור את הצוות (ממ"יה), והספירה נשמרת באתר.</p>
 <ul><li><a href="/signin?next=%2F">התחברות</a> (פעם אחת בכל דפדפן)</li>
 <li><a href="/pc">חיבור שעון מהמחשב</a></li>
 <li><a href="/w">חיבור שעון בהקלדת קוד</a></li>
@@ -223,15 +223,15 @@ export function homePage(origin: string): string {
 export function privacyPage(contact?: string): string {
   const mail = contact && `<a href="mailto:${escape(contact)}">${escape(contact)}</a>`;
   return `<h1>פרטיות</h1>
-<p>Kakas מציג את המידע שלך מ-kakas.org בשעון Garmin, ואם בחרת בכך גם ב-Claude. לקריאה בלבד: הוא לא משנה דבר באתר. זה פרויקט עצמאי וחינמי, בלי פרסומות ובלי כלי מעקב. עודכן: 22.12.2026.</p>
+<p>Kakas מציג את המידע שלך מ-kakas.org בשעון Garmin, ואם בחרת בכך גם ב-Claude. הוא לא משנה דבר באתר, חוץ מדבר אחד: מי שמורשה לספור את הצוות שלו (ממ"יה) יכול לעשות זאת בשעון, והספירה נשמרת באתר. זה פרויקט עצמאי וחינמי, בלי פרסומות ובלי כלי מעקב. עודכן: 27.12.2026.</p>
 <h2>מה השרת שומר</h2>
 <ul><li>השם, כתובת האימייל ומזהה המשתמש שלך ב-kakas.org.</li>
-<li>ההתחברות שלך ל-kakas.org (טוקנים, לא סיסמה). היא נותנת גישה לחשבון, והשרת משתמש בה רק כדי לקרוא.</li>
+<li>ההתחברות שלך ל-kakas.org (טוקנים, לא סיסמה). היא נותנת גישה לחשבון, והשרת משתמש בה רק כדי לקרוא, וכדי לשמור באתר ספירת ממ"יה שעשית בשעון.</li>
 <li>רשומות של השעונים, הדפדפנים וחיבורי Claude שחיברת, ועוגיות שזוכרות את הדפדפן.</li></ul>
 <h2>מה השרת לא שומר</h2>
-<p>הלו"ז, המשימות, הפניות, הסקרים, הטפסים וההודעות נקראים מ-kakas.org בכל בקשה, עוברים דרך השרת ולא נשמרים בו.</p>
+<p>הלו"ז, המשימות, הפניות, הסקרים, הטפסים, ההודעות ורשימת הממ"יה נקראים מ-kakas.org בכל בקשה, עוברים דרך השרת ולא נשמרים בו.</p>
 <h2>מה השעון שומר</h2>
-<p>את הסיכום האחרון, טוקן חיבור וההגדרות. האפליקציה לא קוראת נתוני בריאות, כושר או מיקום. "ניתוק" בתפריט מוחק מהשעון את החיבור.</p>
+<p>את הסיכום האחרון, טוקן חיבור וההגדרות. למי שמורשה לספור את הצוות: גם את רשימת הצוות שלו, עם מי נוכח וסיבות ההיעדרות, כדי שאפשר יהיה לספור בלי טלפון. האפליקציה לא קוראת נתוני בריאות, כושר או מיקום. "ניתוק" בתפריט מוחק מהשעון את החיבור.</p>
 <h2>למי המידע עובר</h2>
 <ul><li>לשעון, דרך אפליקציית Garmin Connect בטלפון.</li>
 <li>ל-Claude (Anthropic), רק אם חיברת אותו, ורק מה ש-Claude מבקש.</li>
@@ -241,10 +241,10 @@ export function privacyPage(contact?: string): string {
 <p>ב<a href="/">דף החשבון</a>, "ניתוק הכול" מוחק מהשרת את ההתחברות, את השם ואת האימייל, ומנתק את השעונים ואת Claude. עשויות להישאר רשומות טכניות של חיבורים ישנים (מזהה המשתמש, ובחיבור ל-Claude גם השם), שלא נותנות גישה למידע.${mail ? ' אפשר לבקש למחוק גם אותן.' : ''}</p>
 ${mail ? `<h2>יצירת קשר</h2><p>לשאלות, לעיון במידע ולמחיקה: ${mail}</p>` : ''}
 <div lang="en" dir="ltr"><h2>In English</h2>
-<p>Kakas shows your own kakas.org data on a Garmin watch and, if you connect it, in Claude. It is read-only, free, and has no ads or tracking.</p>
+<p>Kakas shows your own kakas.org data on a Garmin watch and, if you connect it, in Claude. It is free and has no ads or tracking. It changes nothing on the site, with one exception: people who may take their team's roll call can do it on the watch, and it is saved on the site.</p>
 <ul><li><strong>Kept on the server:</strong> your kakas.org name, email and user ID, your kakas.org session (tokens, never a password), records of the watches, browsers and Claude connections you linked, and cookies that remember your browser.</li>
-<li><strong>Not kept on the server:</strong> your schedule, tasks, inquiries, polls, forms and messages. They are read on each request and passed on.</li>
-<li><strong>Kept on the watch:</strong> the latest summary, a pairing token and the settings. The app reads no health, fitness or location data.</li>
+<li><strong>Not kept on the server:</strong> your schedule, tasks, inquiries, polls, forms, messages and your team's roll call. They are read on each request and passed on.</li>
+<li><strong>Kept on the watch:</strong> the latest summary, a pairing token and the settings. For people who may take their team's roll call, also the team's names, who is present and the reasons for absence, so that it works without the phone. The app reads no health, fitness or location data.</li>
 <li><strong>Who receives data:</strong> your watch, through Garmin Connect; Anthropic, only if you connect Claude; and Cloudflare, which hosts the server and keeps short-lived technical logs. Nothing is sold or given to anyone else.</li>
 <li><strong>Deleting it:</strong> "ניתוק הכול" (disconnect everything) on the <a href="/">account page</a> deletes your session, name and email. Technical records of old connections may remain (your user ID, and for Claude also your name); they give no access to data.${mail ? ` To have them deleted too, or for any question, write to ${mail}.` : ''}</li></ul></div>`;
 }

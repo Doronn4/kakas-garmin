@@ -1,11 +1,13 @@
 # Kakas
 
-Read-only access to kakas.org for Claude and for Garmin watches. User-facing docs are in Hebrew:
+Access to kakas.org for Claude (read-only) and for Garmin watches (read-only, but for the team's
+roll call). User-facing docs are in Hebrew:
 [README.md](README.md) (for the people who use the app), [server/README.md](server/README.md),
 [garmin/README.md](garmin/README.md), [docs/releasing.md](docs/releasing.md).
 
 - `server/`: a Cloudflare Worker (TypeScript). It is an MCP connector for Claude (OAuth, `/mcp`) and
-  the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user; it never writes.
+  the watch's backend (`/watch/*`). It reads kakas.org's Supabase as the signed-in user. The one thing it
+  writes is the team's roll call, counted on the watch (`src/rollcall.ts`).
 - `garmin/`: a Connect IQ widget (Monkey C) for the Forerunner 70, 165, 170, 245 Music, 265, 265S,
   645 Music, 745, 945 and 965,
   the Venu 2, 2S and Sq 2, and the vívoactive 5 and 6 (and their Music editions). It has a glance
@@ -42,7 +44,7 @@ npx wrangler tail --format pretty   # live logs
 
 The local end-to-end tests run against a mock Supabase: see "בדיקה מקומית" in `server/README.md`
 (`test/mock-supabase.mjs`, `test/wrangler.test.jsonc`, `test/e2e.mjs`, `test/watch-e2e.mjs`,
-`test/many-users.mjs`). `many-users.mjs` signs in and pairs 60 users at once and checks each one
+`test/rollcall-e2e.mjs`, `test/many-users.mjs`). `many-users.mjs` signs in and pairs 60 users at once and checks each one
 gets only their own data, also while every account refreshes; in the mock, a refresh token
 starting `rt-u7-` belongs to user 7 ("User 7"). The
 mock's refresh tokens are single use, like the real ones, and `POST /__config?expires_in=60` makes
@@ -67,6 +69,11 @@ every request refresh first. Pages also need a real browser check: the scripted 
 - `src/watch.ts`: pairing (`/watch/pair/start`, `/watch/pair/poll`, `/w`), `/watch/unpair`, and
   `/watch/summary` (`?lite=1` for the 15-minute background fetch: today only, no lists). A watch
   token maps to a user id; the session comes from that user's `Account`.
+- `src/rollcall.ts`: `/watch/rollcall`, the only code that writes to the site, and only to the tables
+  in `WRITABLE` (`supabase.ts`), for the user's own team. The rules copy the site's page: who may count,
+  the first mark starts the count, an ended one is cleared after `auto_clear_minutes`. A count may
+  arrive hours late or twice: marks older than a newer count on the site are dropped, and an ended
+  count is logged once. A change the site refuses (RLS) is answered `{no: 1}`, and the watch drops it.
 - `src/supabase.ts`: a small Supabase Auth and REST client.
 
 ### Sign-in
@@ -237,6 +244,16 @@ monkeyc -f monkey.jungle -d vivoactive5 -o bin/kakas-vivoactive5.prg -y <key.der
 
 ### Code map (`garmin/source`)
 
+- `Roll.mc`: the team's roll call (ממ"יה), in the menu when the summary has `rc` or a list is saved.
+  Counting never waits for the phone. In Storage: `rc` the server's last list, `rcq` the changes
+  not sent yet (by person, with times), `rca` an answer the background got, for the app to take in.
+  The app sends from `Roll.tick()`; closed, the background does (`RollSend.mc`), with a run every
+  5 minutes while `rcq` waits. Not on the 240 px watches: their glance loads the background's code and
+  a few hundred bytes more of it crashed the glance on a busy day. There it is sent when the app opens. What was sent is removed from `rcq` only if it did not change
+  meanwhile. Pairing again keeps an unsent count if it is
+  the same team (`unsure()`); disconnecting erases it. The list is fetched when its screen opens also with
+  "refresh only by hand". The list keeps its order while open, so nobody moves from under the finger. The direct
+  build has none.
 - `KakasApp.mc`: the app, glance and background entry points. The background fetches a lite summary,
   then runs `Alerts`.
 - `Alerts.mc` (background scope: the glance has no memory for the day's events): alerts before
